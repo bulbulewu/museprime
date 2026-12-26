@@ -3318,6 +3318,96 @@ async fn reset_site_adapter_overrides(
   mgr.reset_site_adapter_overrides().await
 }
 
+
+// ---------------------------------------------------------------------------
+// Amar feature pack commands (fork): notification, YouTube RSS, license panel
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn amar_notify(app: AppHandle, webview: tauri::Webview, title: String, body: String) -> Result<(), String> {
+  if webview.label() != "manager" {
+    return Err("Only the manager page can send notifications".to_string());
+  }
+  use tauri_plugin_notification::{NotificationExt, PermissionState};
+  let notif = app.notification();
+  let mut perm = notif.permission_state().unwrap_or(PermissionState::Denied);
+  if matches!(perm, PermissionState::Prompt | PermissionState::PromptWithRationale) {
+    perm = notif.request_permission().unwrap_or(PermissionState::Denied);
+  }
+  if perm != PermissionState::Granted {
+    return Err("Notification permission not granted".to_string());
+  }
+  let id = (std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|d| d.as_secs() as i32)
+    .unwrap_or(1))
+    .rem_euclid(1_000_000)
+    + 700_000;
+  notif
+    .builder()
+    .id(id)
+    .title(title.chars().take(120).collect::<String>())
+    .body(body.chars().take(400).collect::<String>())
+    .show()
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn amar_youtube_feed(webview: tauri::Webview, channel_id: String) -> Result<String, String> {
+  if webview.label() != "manager" {
+    return Err("Only the manager page can fetch feeds".to_string());
+  }
+  let clean = channel_id.trim();
+  if !clean.starts_with("UC") || clean.len() < 20 || !clean.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    return Err("Invalid YouTube channel ID".to_string());
+  }
+  let url = format!("https://www.youtube.com/feeds/videos.xml?channel_id={clean}");
+  let client = crate::platform::new_reqwest_client_builder()
+    .user_agent("MusePrime")
+    .timeout(std::time::Duration::from_secs(25))
+    .build()
+    .map_err(|e| e.to_string())?;
+  let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+  if !resp.status().is_success() {
+    return Err(format!("YouTube feed HTTP {}", resp.status().as_u16()));
+  }
+  resp.text().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn amar_license_check(
+  webview: tauri::Webview,
+  panel_url: String,
+  payload_json: String,
+) -> Result<String, String> {
+  if webview.label() != "manager" {
+    return Err("Only the manager page can check a license".to_string());
+  }
+  let parsed = url::Url::parse(panel_url.trim()).map_err(|_| "Invalid panel URL".to_string())?;
+  let host = parsed.host_str().unwrap_or("");
+  let loopback = host.eq_ignore_ascii_case("127.0.0.1") || host.eq_ignore_ascii_case("localhost");
+  if parsed.scheme() != "https" && !(parsed.scheme() == "http" && loopback) {
+    return Err("Panel URL must be https".to_string());
+  }
+  let payload: serde_json::Value =
+    serde_json::from_str(&payload_json).map_err(|_| "Invalid license payload".to_string())?;
+  let client = crate::platform::new_reqwest_client_builder()
+    .user_agent("MusePrime")
+    .timeout(std::time::Duration::from_secs(25))
+    .build()
+    .map_err(|e| e.to_string())?;
+  let resp = client
+    .post(parsed)
+    .json(&payload)
+    .send()
+    .await
+    .map_err(|e| e.to_string())?;
+  if !resp.status().is_success() {
+    return Err(format!("License panel HTTP {}", resp.status().as_u16()));
+  }
+  resp.text().await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
   updater::check_for_updates(&app).await
@@ -3523,7 +3613,9 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init());
 
   #[cfg(mobile)]
-  let builder = builder.plugin(platform::mobile::init());
+  let builder = builder
+    .plugin(platform::mobile::init())
+    .plugin(tauri_plugin_biometric::init());
 
   let builder = extensions::register_plugins(builder);
 
