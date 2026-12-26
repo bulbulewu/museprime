@@ -1,4 +1,12 @@
 import type { AccountKey, AccountRecord, ManagerSnapshot, ProviderInfo } from "./types";
+import {
+  applyAmarProfile,
+  getAmarHomePicture,
+  isAmarBiometricEnabled,
+  isAmarFavorite,
+  openAmarPanel,
+  toggleAmarFavorite,
+} from "./amar_features";
 
 export type PrimeCategory = "all" | "work" | "personal" | "research" | "creator";
 
@@ -77,6 +85,15 @@ export const PRIME_AI_PRESETS: PrimeSitePreset[] = [
     allowedHosts: "manus.im, accounts.google.com",
     tagline: "Autonomous AI agent",
     accent: "#0F766E",
+  },
+  {
+    id: "copilot",
+    name: "Copilot",
+    shortName: "Copilot",
+    entryUrl: "https://copilot.microsoft.com/",
+    allowedHosts: "microsoft.com, live.com, accounts.google.com",
+    tagline: "Microsoft AI assistant",
+    accent: "#7C3AED",
   },
   {
     id: "perplexity",
@@ -335,6 +352,7 @@ export function detectAiBrandKey(provider: Pick<ProviderInfo, "id" | "name" | "s
   if (haystack.includes("grok") || haystack.includes("x.ai")) return "grok";
   if (haystack.includes("manus")) return "manus";
   if (haystack.includes("perplexity")) return "perplexity";
+  if (haystack.includes("copilot") || haystack.includes("microsoft.com")) return "copilot";
   if (haystack.includes("kimi") || haystack.includes("moonshot")) return "kimi";
   if (provider.id === "muse" || haystack.includes("muse")) return "muse";
   return null;
@@ -359,6 +377,8 @@ export function renderAiBrandSvg(brandKey: string, extraClass = ""): string {
       return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V7l5 6 3-4 3 4 5-6v11"/></svg></span>`;
     case "perplexity":
       return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 7l7 5 7-5"/><path d="M5 17l7-5 7 5"/><rect x="5" y="7" width="14" height="10" rx="1"/></svg></span>`;
+    case "copilot":
+      return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7 7 0 0 1 7 7c0 2.4-1.2 4.2-3 5.4V19a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-3.6C6.2 14.2 5 12.4 5 10a7 7 0 0 1 7-7z"/><path d="M9 21h6"/></svg></span>`;
     case "kimi":
       return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5v14"/><path d="M17 5l-7 7 7 7"/></svg></span>`;
     default:
@@ -478,6 +498,7 @@ function renderHubAccountCard(
           }
         </div>
       </div>
+      <button class="ph-fav-btn ${isAmarFavorite(acc.providerId, acc.uuid) ? "is-fav" : ""}" data-ph-fav-provider="${escapeHtml(acc.providerId)}" data-ph-fav-uuid="${escapeHtml(acc.uuid)}" title="Favorite" type="button" aria-label="Toggle favorite">${isAmarFavorite(acc.providerId, acc.uuid) ? "★" : "☆"}</button>
       <span class="ph-account-chevron" aria-hidden="true">›</span>
     </div>
   `;
@@ -546,6 +567,7 @@ export function renderPrimeHomeView(
       }
 
       <div class="ph-scroll mobile-im-scroll">
+        ${getAmarHomePicture() ? `<img class="ph-home-picture" src="${getAmarHomePicture()}" alt="Home picture" />` : ""}
         <section class="ph-hero-card">
           <div class="ph-hero-head">
             <div>
@@ -629,6 +651,10 @@ export function renderPrimeHomeView(
               <span class="ph-action-icon ph-ic-slate">${ICON_PH_THEME}</span>
               <span class="ph-action-label">Themes</span>
             </button>
+            <button class="ph-action-tile" data-ph-action="amar-tools" type="button">
+              <span class="ph-action-icon ph-ic-emerald">${ICON_PH_SPARK}</span>
+              <span class="ph-action-label">Tools</span>
+            </button>
             <button class="ph-action-tile" data-ph-action="lock-settings" type="button">
               <span class="ph-action-icon ph-ic-rose">${ICON_PH_LOCK}</span>
               <span class="ph-action-label">Privacy Lock</span>
@@ -654,6 +680,23 @@ export function renderPrimeHomeView(
             }).join("")}
           </div>
         </section>
+
+        ${
+          state.accounts.some((acc) => isAmarFavorite(acc.providerId, acc.uuid))
+            ? `
+        <section class="ph-section">
+          <div class="ph-section-head">
+            <span class="ph-section-title">★ Favorites</span>
+          </div>
+          <div class="ph-accounts-grid">
+            ${state.accounts
+              .filter((acc) => isAmarFavorite(acc.providerId, acc.uuid))
+              .map((acc) => renderHubAccountCard(state, acc, providerMap, isNativeFn(acc)))
+              .join("")}
+          </div>
+        </section>`
+            : ""
+        }
 
         <section class="ph-section">
           <div class="ph-section-head">
@@ -1053,6 +1096,7 @@ export function renderPrivacyLockOverlay(): string {
         <img src="/museprime-logo-rounded.png" alt="MusePrime" class="ph-lock-logo" draggable="false" />
         <h2 class="ph-lock-title">MusePrime Locked</h2>
         <p class="ph-lock-sub">Enter your 4-digit PIN to unlock your AI sessions</p>
+        ${isAmarBiometricEnabled() ? `<button class="ph-btn ph-btn-primary ph-biometric-btn" data-ph-biometric="1" type="button">Use fingerprint</button>` : ""}
         <div class="ph-pin-dots">${dots}</div>
         ${privacyPinError ? `<div class="ph-pin-err">${escapeHtml(privacyPinError)}</div>` : `<div class="ph-pin-err-spacer"></div>`}
         <div class="ph-keypad">
@@ -1186,6 +1230,37 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
     });
   });
 
+  // Favorite star toggle
+  document.querySelectorAll<HTMLElement>("[data-ph-fav-provider]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const pid = btn.dataset.phFavProvider;
+      const uuid = btn.dataset.phFavUuid;
+      if (!pid || !uuid) return;
+      const fav = toggleAmarFavorite(pid, uuid);
+      cb.showToast(fav ? "Added to Favorites" : "Removed from Favorites");
+      cb.rerender();
+    });
+  });
+
+  // Biometric unlock (Android): amar_features runs the plugin prompt and
+  // dispatches this event on success.
+  if (!(window as unknown as Record<string, unknown>).__amarBiometricBound) {
+    (window as unknown as Record<string, unknown>).__amarBiometricBound = true;
+    window.addEventListener("amar-biometric-unlock", () => {
+      privacyLocked = false;
+      privacyPinEntry = "";
+      privacyPinError = "";
+      cb.onLockStateChange();
+      cb.rerender();
+    });
+  }
+  document.querySelectorAll<HTMLElement>("[data-ph-biometric]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      window.dispatchEvent(new CustomEvent("amar-biometric-request"));
+    });
+  });
+
   // Launch or quick-add AI preset
   document.querySelectorAll<HTMLElement>("[data-ph-launch-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1221,6 +1296,9 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
       } else if (action === "lock") {
         lockWorkspaceNow();
         cb.onLockStateChange();
+        cb.rerender();
+      } else if (action === "amar-tools") {
+        openAmarPanel("skills");
         cb.rerender();
       } else if (action === "lock-settings") {
         openPrivacyLockModal();
@@ -1298,7 +1376,7 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
   }
 
   document.querySelector<HTMLButtonElement>("#ph-broadcast-send-btn")?.addEventListener("click", async () => {
-    const prompt = broadcastPrompt.trim();
+    const prompt = applyAmarProfile(broadcastPrompt.trim());
     if (!prompt || broadcastSelectedKeys.size === 0 || broadcastRunning) return;
     const targets = state.accounts.filter((a) => broadcastSelectedKeys.has(accountTagKey(a.providerId, a.uuid)));
     if (targets.length === 0) return;
@@ -1425,7 +1503,7 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
   });
 
   document.querySelector<HTMLButtonElement>("#ph-compare-run-btn")?.addEventListener("click", async () => {
-    const prompt = comparePrompt.trim();
+    const prompt = applyAmarProfile(comparePrompt.trim());
     if (!prompt || compareSelectedKeys.size === 0 || compareRunning) return;
     const targets = state.accounts.filter((a) => compareSelectedKeys.has(accountTagKey(a.providerId, a.uuid)));
     if (targets.length === 0) return;

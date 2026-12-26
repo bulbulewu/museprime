@@ -1378,3 +1378,26 @@ html[data-theme="dark"],
   border-top: 1px solid var(--ph-border, rgba(148, 163, 184, 0.18));
 }
 
+
+/* Amar feature pack additions */
+.ph-brand-copilot { background: #7c3aed; color: #ffffff; }
+.ph-home-picture {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 18px;
+  margin-bottom: 14px;
+  display: block;
+}
+.ph-fav-btn {
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  color: #94a3b8;
+  padding: 6px;
+  flex: 0 0 auto;
+}
+.ph-fav-btn.is-fav { color: #f59e0b; }
+.ph-biometric-btn { margin: 10px auto 4px; display: inline-flex; }

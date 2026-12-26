@@ -52,6 +52,14 @@ if (typeof window !== "undefined") {
 }
 import "./styles.css";
 import "./prime_hub.css";
+import "./amar_features.css";
+import {
+  bindAmarEvents,
+  openAmarPanel,
+  renderAmarLicenseGate,
+  renderAmarPanel,
+  startAmarBackground,
+} from "./amar_features";
 import {
   ICON_PH_ACCOUNTS,
   ICON_PH_BROADCAST,
@@ -2118,6 +2126,8 @@ const CUSTOM_SITE_PRESETS: Array<{ name: string; shortName: string; entryUrl: st
   { name: "Perplexity", shortName: "Pplx", entryUrl: "https://www.perplexity.ai/", allowedHosts: "perplexity.ai, accounts.google.com" },
   { name: "Kimi", shortName: "Kimi", entryUrl: "https://kimi.moonshot.cn/", allowedHosts: "kimi.com" },
   { name: "Grok", shortName: "Grok", entryUrl: "https://grok.com/", allowedHosts: "x.ai, accounts.x.ai, accounts.google.com, appleid.apple.com" },
+  { name: "Copilot", shortName: "Copilot", entryUrl: "https://copilot.microsoft.com/", allowedHosts: "microsoft.com, live.com, accounts.google.com" },
+  { name: "Muse", shortName: "Muse", entryUrl: "https://muse.ai/", allowedHosts: "muse.ai, meta.com, meta.ai, accounts.google.com" },
 ];
 
 function customProviderBadgeColor(providerId: string): string {
@@ -4689,6 +4699,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
           <button class="lg-topbar-chip ${desktopTab === "chats" ? "active" : ""}" data-desktop-tab="chats" type="button">Chats</button>
           <button class="lg-topbar-chip ${desktopTab === "broadcast" ? "active" : ""}" data-desktop-tab="broadcast" type="button">Broadcast</button>
           <button class="lg-topbar-chip ${desktopTab === "compare" ? "active" : ""}" data-desktop-tab="compare" type="button">Compare</button>
+          <button class="lg-topbar-chip" id="amar-tools-btn" type="button">Tools</button>
           <button class="lg-topbar-chip ${desktopTab === "contacts" ? "active" : ""}" data-desktop-tab="contacts" type="button">${tHtml("通讯录")}</button>
           <button class="lg-topbar-chip ${desktopTab === "pools" ? "active" : ""}" data-desktop-tab="pools" type="button">${tHtml("代理池")}</button>
           <button class="lg-topbar-chip ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" type="button">${tHtml("笔记本")}</button>
@@ -12915,6 +12926,14 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             <span class="me-cell-val">${isPrivacyPinEnabled() ? "On" : "Off"}</span>
             <span class="me-cell-arrow">›</span>
           </button>
+          <button id="amar-tools-btn" class="me-cell" type="button">
+            <span class="me-cell-icon">${ICON_TEMPLATE}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">Tools</span>
+              <span class="me-cell-sub">Skills · Prompts · Library · Teamwork · Reminders · YouTube</span>
+            </span>
+            <span class="me-cell-arrow">›</span>
+          </button>
           <button id="open-dashboard-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_DASHBOARD}</span>
             <span class="me-cell-main">
@@ -16347,6 +16366,8 @@ function render(): void {
           ${renderModal(snapshot, provider)}
           ${renderPrivacyPinModal()}
           ${renderPrivacyLockOverlay()}
+          ${renderAmarPanel(snapshot)}
+          ${renderAmarLicenseGate()}
         </div>
       `;
     } else {
@@ -16397,6 +16418,8 @@ function render(): void {
           ${renderModal(snapshot, provider)}
           ${renderPrivacyPinModal()}
           ${renderPrivacyLockOverlay()}
+          ${renderAmarPanel(snapshot)}
+          ${renderAmarLicenseGate()}
         </div>
       `;
     }
@@ -16480,6 +16503,8 @@ function render(): void {
         ${renderModal(snapshot, provider)}
         ${renderPrivacyPinModal()}
         ${renderPrivacyLockOverlay()}
+          ${renderAmarPanel(snapshot)}
+          ${renderAmarLicenseGate()}
       </div>
     `;
     applyDesktopSidebarDom(false);
@@ -17105,7 +17130,7 @@ function bindGroupMessageRegionEvents(
 }
 
 function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
-  bindPrimeHubEvents(state, {
+  const hubCallbacks = {
     rerender: () => rerenderPreservingScroll(),
     showToast: (text: string) => {
       if (snapshot) {
@@ -17227,7 +17252,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     openAppearanceModal: () => {
       void openSettingsModal("appearance");
     },
-    openTab: (tab) => {
+    openTab: (tab: "home" | "accounts" | "broadcast" | "compare" | "more") => {
       if (isMobilePlatform(state.platform)) {
         mobileTab =
           tab === "home"
@@ -17286,6 +17311,15 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     onLockStateChange: () => {
       syncDesktopOverlayActive();
     },
+  };
+  bindPrimeHubEvents(state, hubCallbacks);
+  bindAmarEvents(state, hubCallbacks);
+  startAmarBackground(state.platform, () => rerenderPreservingScroll());
+  document.querySelectorAll<HTMLElement>("#amar-tools-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openAmarPanel("skills");
+      rerenderPreservingScroll();
+    });
   });
 
   const openAccountModal = async () => {
