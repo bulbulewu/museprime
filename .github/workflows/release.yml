@@ -1,18 +1,10 @@
 name: Build & Release (Windows + Android)
 
 on:
+  # Fork: manual only. Pushing via the web UI must not auto-publish a
+  # release (Android signing secrets may be absent); use
+  # windows-portable-fix.yml / android-fix.yml for fork builds.
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "src-tauri/**"
-      - "public/**"
-      - "scripts/**"
-      - "index.html"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/release.yml"
 
 permissions:
   contents: write
