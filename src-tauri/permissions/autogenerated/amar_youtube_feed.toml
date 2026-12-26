@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-amar-youtube-feed"
+description = "Enables the amar_youtube_feed command without any pre-configured scope."
+commands.allow = ["amar_youtube_feed"]
+
+[[permission]]
+identifier = "deny-amar-youtube-feed"
+description = "Denies the amar_youtube_feed command without any pre-configured scope."
+commands.deny = ["amar_youtube_feed"]
