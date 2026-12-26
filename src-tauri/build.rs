@@ -160,6 +160,9 @@ const APP_COMMANDS: &[&str] = &[
   "test_mcp_server",
   "pick_local_attachment_files",
   "stop_group_relay",
+  "amar_notify",
+  "amar_youtube_feed",
+  "amar_license_check",
 ];
 
 fn inject_local_build_env() {
