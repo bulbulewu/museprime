@@ -2,8 +2,13 @@
   "identifier": "manager-local-only",
   "description": "Grant account management commands strictly to the local manager webview",
   "local": true,
-  "windows": ["main", "manager"],
-  "webviews": ["manager"],
+  "windows": [
+    "main",
+    "manager"
+  ],
+  "webviews": [
+    "manager"
+  ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -170,8 +175,6 @@
     "allow-stop-group-relay",
     "allow-amar-notify",
     "allow-amar-youtube-feed",
-    "allow-amar-license-check",
-    "biometric:allow-check-status",
-    "biometric:allow-authenticate"
+    "allow-amar-license-check"
   ]
 }

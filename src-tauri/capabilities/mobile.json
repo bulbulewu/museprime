@@ -1,0 +1,20 @@
+{
+  "identifier": "mobile-biometric",
+  "description": "Biometric unlock on Android/iOS only",
+  "local": true,
+  "windows": [
+    "main",
+    "manager"
+  ],
+  "webviews": [
+    "manager"
+  ],
+  "platforms": [
+    "android",
+    "iOS"
+  ],
+  "permissions": [
+    "biometric:allow-authenticate",
+    "biometric:allow-status"
+  ]
+}
