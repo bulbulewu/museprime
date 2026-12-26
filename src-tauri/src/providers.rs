@@ -358,7 +358,12 @@ pub fn classify_top_level_url(spec: &ProviderSpec, url: &Url, allow_blank: bool)
   let Some(host) = url.host_str() else {
     return NavigationDecision::Deny;
   };
-  if host_matches(host, "accounts.google.com") {
+  if host_matches(host, "accounts.google.com")
+    && !spec
+      .allowed_hosts
+      .iter()
+      .any(|allowed| allowed == "*" || host_matches(host, allowed))
+  {
     return NavigationDecision::ExternalGoogleOAuth;
   }
   if spec
