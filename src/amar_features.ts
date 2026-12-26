@@ -392,7 +392,7 @@ export async function amarBiometricAuthenticate(): Promise<boolean> {
 export async function amarBiometricStatus(): Promise<string> {
   try {
     const res = await invoke<{ isAvailable?: boolean; biometryType?: string; error?: string }>(
-      "plugin:biometric|check_status"
+      "plugin:biometric|status"
     );
     if (res?.isAvailable) return `Available (${res.biometryType || "biometric"})`;
     return res?.error ? `Not available: ${res.error}` : "Not available on this device";
