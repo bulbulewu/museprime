@@ -167,6 +167,11 @@
     "allow-delete-mcp-server",
     "allow-test-mcp-server",
     "allow-pick-local-attachment-files",
-    "allow-stop-group-relay"
+    "allow-stop-group-relay",
+    "allow-amar-notify",
+    "allow-amar-youtube-feed",
+    "allow-amar-license-check",
+    "biometric:allow-check-status",
+    "biometric:allow-authenticate"
   ]
 }
