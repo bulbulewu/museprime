@@ -1,0 +1,62 @@
+name: Windows portable fix
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows portable fix
+    runs-on: windows-latest
+    timeout-minutes: 70
+    env:
+      VER: "0.9.12"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - name: Stamp version
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.VER;
+            for (const p of ["package.json", "src-tauri/tauri.conf.json"]) {
+              const j = JSON.parse(fs.readFileSync(p, "utf8"));
+              j.version = v;
+              fs.writeFileSync(p, JSON.stringify(j, null, 2) + "\n");
+            }
+            const cargo = "src-tauri/Cargo.toml";
+            const toml = fs.readFileSync(cargo, "utf8");
+            fs.writeFileSync(cargo, toml.replace(/^version = "[^"]+"/m, `version = "${v}"`));
+            console.log("stamped", v);
+          '
+      - run: npm ci
+      - name: Fetch sing-box sidecar
+        run: node scripts/fetch-sing-box.mjs --targets x86_64-pc-windows-msvc
+      - name: Build desktop app (NSIS + MSI)
+        shell: bash
+        run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis,msi --config src-tauri/tauri.desktop.conf.json --ci
+      - name: Package portable zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out portable_stage
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/museprime.exe portable_stage/MusePrime.exe
+          cp src-tauri/binaries/sing-box-x86_64-pc-windows-msvc.exe portable_stage/sing-box.exe
+          powershell -NoProfile -Command "Compress-Archive -Path 'portable_stage/*' -DestinationPath 'out/MusePrime_0.9.12-fix1_x64-portable.zip' -Force"
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusePrime_0.9.12-fix1_x64-portable
+          path: out/MusePrime_0.9.12-fix1_x64-portable.zip
+          if-no-files-found: error
