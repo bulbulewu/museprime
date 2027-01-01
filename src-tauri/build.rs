@@ -163,6 +163,12 @@ const APP_COMMANDS: &[&str] = &[
   "amar_notify",
   "amar_youtube_feed",
   "amar_license_check",
+  "amar_fetch_url",
+  "amar_gemini_chat",
+  "amar_sync_state_set",
+  "amar_sync_state_get",
+  "amar_shared_inbox",
+  "amar_screenshot",
 ];
 
 fn inject_local_build_env() {
