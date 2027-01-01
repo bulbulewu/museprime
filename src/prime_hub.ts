@@ -1,3 +1,4 @@
+import { APP_NAME, APP_NAME_VERSION } from "./app_brand";
 import type { AccountKey, AccountRecord, ManagerSnapshot, ProviderInfo } from "./types";
 import {
   applyAmarProfile,
@@ -536,10 +537,10 @@ export function renderPrimeHomeView(
           ? `
         <header class="ph-mobile-topbar">
           <div class="ph-brand-lockup">
-            <img src="/museprime-logo-rounded.png" alt="MusePrime" class="ph-app-mark" draggable="false" />
+            <img src="/museprime-logo-rounded.png" alt="Munajat AI Hub" class="ph-app-mark" draggable="false" />
             <div>
-              <div class="ph-app-title">MusePrime</div>
-              <div class="ph-app-subtitle">All AI accounts, one workspace</div>
+              <div class="ph-app-title">${APP_NAME}</div>
+              <div class="ph-app-subtitle">${APP_NAME_VERSION} · All AI accounts, one workspace</div>
             </div>
           </div>
           <div class="ph-topbar-actions">
@@ -551,10 +552,10 @@ export function renderPrimeHomeView(
           : `
         <header class="ph-desktop-header">
           <div class="ph-brand-lockup">
-            <img src="/museprime-logo-rounded.png" alt="MusePrime" class="ph-app-mark" draggable="false" />
+            <img src="/museprime-logo-rounded.png" alt="Munajat AI Hub" class="ph-app-mark" draggable="false" />
             <div>
-              <h1 class="ph-desktop-title">Prime Workspace</h1>
-              <p class="ph-desktop-sub">Unlimited isolated AI accounts · Muse, ChatGPT, Gemini, Claude, DeepSeek, Grok &amp; Manus</p>
+              <h1 class="ph-desktop-title">${APP_NAME}</h1>
+              <p class="ph-desktop-sub"><b>${APP_NAME_VERSION}</b> · Unlimited isolated AI accounts · Muse, ChatGPT, Gemini, Claude, DeepSeek, Grok &amp; Manus</p>
             </div>
           </div>
           <div class="ph-topbar-actions">
@@ -1091,10 +1092,10 @@ export function renderPrivacyLockOverlay(): string {
     .join("");
   const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"];
   return `
-    <div class="ph-lock-overlay" role="dialog" aria-modal="true" aria-label="MusePrime Privacy Lock">
+    <div class="ph-lock-overlay" role="dialog" aria-modal="true" aria-label="Munajat AI Hub Privacy Lock">
       <div class="ph-lock-card">
-        <img src="/museprime-logo-rounded.png" alt="MusePrime" class="ph-lock-logo" draggable="false" />
-        <h2 class="ph-lock-title">MusePrime Locked</h2>
+        <img src="/museprime-logo-rounded.png" alt="Munajat AI Hub" class="ph-lock-logo" draggable="false" />
+        <h2 class="ph-lock-title">${APP_NAME} Locked</h2>
         <p class="ph-lock-sub">Enter your 4-digit PIN to unlock your AI sessions</p>
         ${isAmarBiometricEnabled() ? `<button class="ph-btn ph-btn-primary ph-biometric-btn" data-ph-biometric="1" type="button">Use fingerprint</button>` : ""}
         <div class="ph-pin-dots">${dots}</div>

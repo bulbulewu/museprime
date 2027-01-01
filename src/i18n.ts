@@ -16,7 +16,7 @@ function loadLanguage(): AppLanguage {
 
 let language = loadLanguage();
 document.documentElement.lang = language;
-document.title = language === "en" ? "MusePrime · AI Account Manager" : "MusePrime";
+document.title = language === "en" ? "Munajat AI Hub · AI Account Manager" : "Munajat AI Hub";
 
 export function getLanguage(): AppLanguage {
   return language;
@@ -25,7 +25,7 @@ export function getLanguage(): AppLanguage {
 export function setLanguage(next: AppLanguage): void {
   language = next;
   document.documentElement.lang = next;
-  document.title = next === "en" ? "MusePrime · AI Account Manager" : "MusePrime";
+  document.title = next === "en" ? "Munajat AI Hub · AI Account Manager" : "Munajat AI Hub";
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
   } catch {

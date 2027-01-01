@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { APP_NAME, APP_NAME_VERSION } from "./app_brand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
@@ -2338,7 +2339,7 @@ let nativeLanguageUpdate = Promise.resolve();
 
 function syncNativeLanguage(): Promise<void> {
   const language = getLanguage();
-  document.title = "MusePrime";
+  document.title = APP_NAME_VERSION;
   nativeLanguageUpdate = nativeLanguageUpdate
     .then(() => invoke<void>("set_app_language", { language }))
     .catch(() => {});
@@ -4320,7 +4321,7 @@ async function openSpecialThanksModal(force = false): Promise<void> {
 }
 
 function renderAppLogoSvg(className: string): string {
-  return `<img class="${escapeHtml(className)}" src="/museprime-logo-rounded.png" alt="MusePrime" draggable="false" style="border-radius:22%;object-fit:cover;" />`;
+  return `<img class="${escapeHtml(className)}" src="/museprime-logo-rounded.png" alt="Munajat AI Hub" draggable="false" style="border-radius:22%;object-fit:cover;" />`;
 }
 
 function normalizeCloudProviderUi(provider?: CloudSyncProvider | null): "self_hosted" | "webdav" {
@@ -4693,7 +4694,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
     <header class="glass-topbar" data-wx-drag="1">
       <div class="glass-topbar-left" data-wx-drag="1">
         ${renderAppLogoSvg("glass-topbar-brand-img")}
-        <span class="glass-topbar-title">${"MusePrime"}</span>
+        <span class="glass-topbar-title">${APP_NAME_VERSION}</span>
         <div class="lg-topbar-nav-chips">
           <button class="lg-topbar-chip ${desktopTab === "hub" ? "active" : ""}" data-desktop-tab="hub" type="button">Hub</button>
           <button class="lg-topbar-chip ${desktopTab === "chats" ? "active" : ""}" data-desktop-tab="chats" type="button">Chats</button>
@@ -4709,7 +4710,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
         ${remoteCount > 0 ? `<span class="wx-stage-route-pill">💻 ${remoteCount}</span>` : ""}
       </div>
       <div class="glass-topbar-right">
-        <button class="glass-icon-pill ${isPrivacyPinEnabled() ? "active" : ""}" data-ph-action="lock" title="${isPrivacyPinEnabled() ? "Lock MusePrime workspace" : "Set Privacy PIN Lock"}" type="button">${ICON_PH_LOCK}</button>
+        <button class="glass-icon-pill ${isPrivacyPinEnabled() ? "active" : ""}" data-ph-action="lock" title="${isPrivacyPinEnabled() ? "Lock Munajat AI Hub workspace" : "Set Privacy PIN Lock"}" type="button">${ICON_PH_LOCK}</button>
         <button id="glass-cmd-palette-btn" class="glass-cmd-pill" title="${tHtml("打开快速命令与搜索")}" type="button">
           <span>${tHtml("命令")}</span>
           <span class="glass-cmd-kbd">${kbdText}</span>
@@ -4726,7 +4727,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
           const initial = acctName ? acctName[0].toUpperCase() : "U";
           const isPro = isEffectiveAccountPro(state);
           if (!loggedIn) {
-            return `<button id="open-account-btn" class="glass-account-pill" title="${tHtml("登录或注册叠号账号")}" type="button"><span class="glass-account-icon">${ICON_ME}</span><span>${tHtml("登录")}</span></button>`;
+            return `<button id="open-sync-btn" class="glass-account-pill" title="Sync (private WebDAV)" type="button"><span class="glass-account-icon">${ICON_SYNC}</span><span>Sync</span></button>`;
           }
           return `<button id="open-account-btn" class="glass-account-pill is-logged-in" title="${tHtml("管理叠号账号：{0}", acctName)}" type="button"><span class="glass-account-avatar">${escapeHtml(initial)}</span><span class="glass-account-name">${escapeHtml(acctName)}</span>${isPro ? `<span class="account-pro-badge">PRO</span>` : ""}</button>`;
         })()}
@@ -8140,7 +8141,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card">
           <div class="modal-title">Community</div>
-          <div class="modal-desc">No community group is set up for MusePrime yet.</div>
+          <div class="modal-desc">No community group is set up for Munajat AI Hub yet.</div>
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn primary" type="button">${tHtml("关闭")}</button>
           </div>
@@ -8152,10 +8153,10 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card sponsor-modal-card">
-          <div class="modal-title">Support MusePrime</div>
-          <div class="modal-desc">Support MusePrime via Binance Pay — scan the QR code with the Binance app. Thank you!<br><br>Made with ❤️ by <b>Shihab Mahmud</b> 🇧🇩<br><a href="https://github.com/shihabx01" target="_blank" rel="noreferrer">GitHub</a> · <a href="https://www.facebook.com/rm.shihab.37" target="_blank" rel="noreferrer">Facebook</a></div>
+          <div class="modal-title">Support Munajat AI Hub</div>
+          <div class="modal-desc">Support Munajat AI Hub via Binance Pay — scan the QR code with the Binance app. Thank you!<br><br>Made with ❤️ by <b>Shihab Mahmud</b> 🇧🇩<br><a href="https://github.com/shihabx01" target="_blank" rel="noreferrer">GitHub</a> · <a href="https://www.facebook.com/rm.shihab.37" target="_blank" rel="noreferrer">Facebook</a></div>
           <div class="sponsor-qr-grid">
-            <img class="sponsor-qr-img" src="/sponsor-binance.png" alt="Binance Pay QR code to support MusePrime" />
+            <img class="sponsor-qr-img" src="/sponsor-binance.png" alt="Binance Pay QR code to support Munajat AI Hub" />
           </div>
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn primary" type="button">${tHtml("关闭")}</button>
@@ -12626,7 +12627,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${"MusePrime"}</div>
+      <div class="mobile-im-title">${APP_NAME}</div>
       <div class="mobile-im-header-actions">
         <button id="mobile-chat-sort-toggle-btn" class="ghost-icon-btn mobile-sort-btn ${desktopChatSortMode === "recent" ? "active" : ""}" data-chat-sort-toggle="1" type="button" title="${desktopChatSortMode === "recent" ? tHtml("当前：新消息置前（点击切回固定顺序）") : tHtml("当前：固定顺序，可拖动排序（点击切为新消息置前）")}" aria-label="${tHtml("消息列表排序")}">${ICON_SORT}<span>${desktopChatSortMode === "recent" ? tHtml("最近") : tHtml("固定")}</span></button>
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
@@ -12882,13 +12883,13 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
           const expLabel = formatAccountExpiryLabel(expMs);
           if (!loggedIn) {
             return `
-              <button id="open-account-btn" class="me-profile-card is-clickable" type="button">
+              <button id="open-sync-btn" class="me-profile-card is-clickable" type="button">
                 ${renderAppLogoSvg("me-profile-logo")}
                 <div class="me-profile-meta">
-                  <div class="me-profile-name">${tHtml("登录 / 注册叠号账号")}</div>
+                  <div class="me-profile-name">Sync</div>
                   <div class="me-profile-sub">${tHtml(showProUi ? "{0} 个账号 · {1} 个群聊 · 多端同步与会员权益" : "{0} 个账号 · {1} 个群聊 · 多端云同步与设备管理", state.accounts.length, state.groupChats.length)}</div>
                 </div>
-                <span class="me-login-cta">${tHtml("登录")}</span>
+                <span class="me-login-cta">Sync</span>
               </button>
             `;
           }
@@ -17305,7 +17306,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         content,
         tags: ["Compare"],
         pinned: false,
-        sourceLabel: "MusePrime Compare",
+        sourceLabel: "Munajat AI Hub Compare",
       });
     },
     onLockStateChange: () => {
@@ -20446,6 +20447,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector("#open-account-btn")?.addEventListener("click", () => {
     void openAccountModal();
+  });
+  document.querySelector("#open-sync-btn")?.addEventListener("click", () => {
+    void openSyncModal();
   });
 
   document.querySelector("#sync-btn")?.addEventListener("click", () => {

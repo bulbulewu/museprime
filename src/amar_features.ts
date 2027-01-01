@@ -1,9 +1,10 @@
-// Amar-AI-style feature pack for the MusePrime fork (Windows + Android).
+// Amar-AI-style feature pack for the Munajat AI Hub fork (Windows + Android).
 // Self-contained: state lives in localStorage (key below). Nothing here
 // talks to any server by default — the license panel endpoint is empty
 // unless the user configures one, and YouTube RSS is only fetched for
 // channels the user added.
 import { invoke } from "@tauri-apps/api/core";
+import { APP_NAME_VERSION, APP_VERSION } from "./app_brand";
 import type { AccountRecord, ManagerSnapshot } from "./types";
 
 export interface AmarCallbacks {
@@ -82,7 +83,7 @@ interface AmarState {
 }
 
 const STORAGE_KEY = "museprime_amar_v1";
-export const AMAR_APP_VERSION = "0.9.14-fix1";
+export const AMAR_APP_VERSION = APP_VERSION;
 
 const DEFAULT_STATE: AmarState = {
   profile: { name: "", business: "", audience: "", style: "", enabled: false },
@@ -373,12 +374,12 @@ export async function amarNotify(title: string, body: string): Promise<void> {
 export async function amarBiometricAuthenticate(): Promise<boolean> {
   try {
     await invoke("plugin:biometric|authenticate", {
-      reason: "Unlock MusePrime",
+      reason: "Unlock Munajat AI Hub",
       options: {
         allowDeviceCredential: true,
         cancelTitle: "Cancel",
         fallbackTitle: "Use PIN",
-        title: "MusePrime Locked",
+        title: "Munajat AI Hub Locked",
         subtitle: "Use fingerprint to unlock",
         confirmationRequired: false,
       },
@@ -524,7 +525,7 @@ function checkReminders(): void {
     if (r.enabled && r.time === hhmm && r.lastFiredDate !== today) {
       r.lastFiredDate = today;
       changed = true;
-      void amarNotify("MusePrime Reminder", r.title);
+      void amarNotify("Munajat AI Hub Reminder", r.title);
     }
   }
   if (changed) saveState();
@@ -774,7 +775,7 @@ function renderTeamworkTab(state: ManagerSnapshot): string {
 
 function renderRemindersTab(): string {
   return `
-    <p class="amar-sub">Daily reminders. You get a notification at the set time while MusePrime is running.</p>
+    <p class="amar-sub">Daily reminders. You get a notification at the set time while Munajat AI Hub is running.</p>
     <div class="amar-row">
       <input id="amar-reminder-title" class="amar-input" placeholder="Reminder, e.g. Post on Facebook" value="${esc(reminderTitleDraft)}" />
       <input id="amar-reminder-time" class="amar-input amar-time" type="time" value="${esc(reminderTimeDraft)}" />
@@ -903,7 +904,7 @@ function renderSettingsTab(state: ManagerSnapshot): string {
 
     <div class="amar-section-title">License</div>
     <p class="amar-sub">Status: ${esc(licLabel)}</p>
-    <p class="amar-sub">Leave the panel URL empty to use MusePrime without any license. With a panel, activation is device-bound; only device ID, platform, app version, model and minutes used per day are reported — never accounts, passwords or chats.</p>
+    <p class="amar-sub">Leave the panel URL empty to use Munajat AI Hub without any license. With a panel, activation is device-bound; only device ID, platform, app version, model and minutes used per day are reported — never accounts, passwords or chats.</p>
     <label class="amar-field"><span>Panel URL</span>
       <input id="amar-license-panel" class="amar-input" placeholder="https://your-panel.example.com/api/app/" value="${esc(lic.panelUrl)}" /></label>
     <label class="amar-field"><span>License code</span>
@@ -934,11 +935,12 @@ export function renderAmarPanel(state: ManagerSnapshot): string {
                   ? renderProfileTab()
                   : renderSettingsTab(state);
   return `
-    <div class="amar-backdrop" data-amar-close="1" role="dialog" aria-modal="true" aria-label="MusePrime Tools">
+    <div class="amar-backdrop" data-amar-close="1" role="dialog" aria-modal="true" aria-label="Munajat AI Hub Tools">
       <div class="amar-panel" data-amar-stop="1">
         <div class="amar-head">
           <div>
             <div class="amar-title">Tools</div>
+            <div class="amar-sub"><b>${APP_NAME_VERSION}</b></div>
             <div class="amar-sub">Skills · Prompts · Library · Teamwork · Reminders</div>
           </div>
           <button class="amar-icon-btn" data-amar-close-btn="1" type="button" aria-label="Close">✕</button>
@@ -1355,7 +1357,7 @@ export function bindAmarEvents(state: ManagerSnapshot, cb: AmarCallbacks): void 
   document.querySelectorAll<HTMLElement>("[data-amar-reminder-test]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const r = amarState.reminders.find((x) => x.id === btn.dataset.amarReminderTest);
-      if (r) void amarNotify("MusePrime Reminder", r.title);
+      if (r) void amarNotify("Munajat AI Hub Reminder", r.title);
     });
   });
   document.querySelectorAll<HTMLElement>("[data-amar-reminder-delete]").forEach((btn) => {
@@ -1512,7 +1514,7 @@ export function bindAmarEvents(state: ManagerSnapshot, cb: AmarCallbacks): void 
       cb.showToast("Enter your WhatsApp number first");
       return;
     }
-    const url = `https://wa.me/${digits}?text=${encodeURIComponent("Hello, I need help with MusePrime.")}`;
+    const url = `https://wa.me/${digits}?text=${encodeURIComponent("Hello, I need help with Munajat AI Hub.")}`;
     try {
       await invoke("open_external_url", { url });
     } catch {
