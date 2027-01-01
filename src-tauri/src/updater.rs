@@ -10,6 +10,8 @@ const LATEST_MANIFEST_URL: &str =
   "https://github.com/bulbulewu/museprime/releases/latest/download/latest.json";
 const GITHUB_LATEST_API_URL: &str =
   "https://api.github.com/repos/bulbulewu/museprime/releases/latest";
+/// Full fork version incl. fix suffix; keep in sync with src/app_brand.ts.
+const CURRENT_FORK_VERSION: &str = "0.9.17-fix1";
 const RELEASES_PAGE_URL: &str =
   "https://github.com/bulbulewu/museprime/releases";
 const RAW_SERVER_URL: &str = match option_env!("DIEHAO_SERVER_URL") {
@@ -172,20 +174,29 @@ fn clean_version(raw: &str) -> &str {
 struct ParsedVersion {
   nums: Vec<u64>,
   is_prerelease: bool,
+  fix_num: u64,
 }
 
 fn parse_version(raw: &str) -> ParsedVersion {
   let no_prefix = clean_version(raw);
   let no_build = no_prefix.split('+').next().unwrap_or(no_prefix);
-  let (core, is_prerelease) = match no_build.split_once('-') {
-    Some((c, pre)) => (c, !pre.trim().is_empty()),
-    None => (no_build, false),
+  let (core, is_prerelease, fix_num) = match no_build.split_once('-') {
+    Some((c, pre)) => {
+      let pre = pre.trim();
+      // "fixN" suffix: higher N is newer; plain release beats any fixN.
+      let fix = pre
+        .strip_prefix("fix")
+        .and_then(|n| n.parse::<u64>().ok())
+        .unwrap_or(0);
+      (c, !pre.is_empty(), fix)
+    }
+    None => (no_build, false, u64::MAX),
   };
   let nums = core
     .split('.')
     .map(|seg| seg.trim().parse::<u64>().unwrap_or(0))
     .collect();
-  ParsedVersion { nums, is_prerelease }
+  ParsedVersion { nums, is_prerelease, fix_num }
 }
 
 fn is_newer_version(current: &str, latest: &str) -> bool {
@@ -198,6 +209,9 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
     if lv != cv {
       return lv > cv;
     }
+  }
+  if l.fix_num != c.fix_num {
+    return l.fix_num > c.fix_num;
   }
   c.is_prerelease && !l.is_prerelease
 }
@@ -259,8 +273,8 @@ fn default_filename_for_platform(version: &str, url: &str) -> String {
   let ver = clean_version(version);
   match crate::platform::current_platform_name() {
     "macos" => format!("MusePrime_{ver}_macos.app.tar.gz"),
-    "windows" => format!("MusePrime_{ver}_x64-setup.exe"),
-    "android" => format!("MusePrime_{ver}_android.apk"),
+    "windows" => format!("MunajatAIHub_{ver}_x64-portable.zip"),
+    "android" => format!("MunajatAIHub_{ver}_android.apk"),
     "ios" => format!("MusePrime_{ver}_ios.ipa"),
     _ => format!("MusePrime_{ver}.bin"),
   }
@@ -278,7 +292,12 @@ fn select_github_asset<'a>(assets: &'a [GithubAsset], platform: &str) -> Option<
       }),
     "windows" => assets
       .iter()
-      .find(|a| a.name.to_ascii_lowercase().ends_with("-setup.exe"))
+      .find(|a| a.name.to_ascii_lowercase().ends_with("_x64-portable.zip"))
+      .or_else(|| {
+        assets
+          .iter()
+          .find(|a| a.name.to_ascii_lowercase().ends_with("-setup.exe"))
+      })
       .or_else(|| {
         assets
           .iter()
@@ -396,9 +415,9 @@ fn manifest_to_update_result(
 }
 
 pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, String> {
-  let current_version = app.package_info().version.to_string();
+  let current_version = CURRENT_FORK_VERSION.to_string();
   let platform_key = crate::platform::current_platform_name();
-  let user_agent = format!("MusePrime/{current_version}");
+  let user_agent = format!("MunajatAIHub/{current_version}");
 
   if let Some(srv_url) = server_releases_url() {
     if let Ok((200..=299, body)) =
@@ -859,8 +878,54 @@ async fn install_windows_update(
     .and_then(|n| n.to_str())
     .unwrap_or("")
     .to_ascii_lowercase();
+  if lower_name.ends_with(".zip") {
+    // Portable build: copy zip to Downloads (fallback: beside exe, then
+    // cache), open that folder, and tell the user to extract + run.
+    use tauri::Manager;
+    let file_name = dest_path
+      .file_name()
+      .map(|n| n.to_os_string())
+      .unwrap_or_else(|| std::ffi::OsString::from("MunajatAIHub-update.zip"));
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(d) = app.path().download_dir() {
+      candidates.push(d);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+      if let Some(parent) = exe.parent() {
+        candidates.push(parent.to_path_buf());
+      }
+    }
+    if let Some(parent) = dest_path.parent() {
+      candidates.push(parent.to_path_buf());
+    }
+    let mut saved: Option<std::path::PathBuf> = None;
+    for dir in &candidates {
+      if std::fs::create_dir_all(dir).is_err() {
+        continue;
+      }
+      let target = dir.join(&file_name);
+      if target == dest_path || std::fs::copy(dest_path, &target).is_ok() {
+        saved = Some(target);
+        break;
+      }
+    }
+    let saved = saved.ok_or_else(|| "Could not save the update zip".to_string())?;
+    if let Some(dir) = saved.parent() {
+      let _ = open::that_detached(dir);
+    }
+    let msg = format!(
+      "Update downloaded to {}. Extract the zip and run MunajatAIHub.exe — your accounts stay. / আপডেট ডাউনলোড হয়েছে: {} — zip extract করে MunajatAIHub.exe চালান, account থাকবে।",
+      saved.display(),
+      saved.display()
+    );
+    emit_progress(app, "ready", downloaded, Some(downloaded), Some(100), &msg);
+    return Ok(InstallUpdateOutcome {
+      status: "downloaded".to_string(),
+      message: msg,
+    });
+  }
   if !lower_name.ends_with(".exe") {
-    return Err("不支持的 Windows 安装包格式".to_string());
+    return Err("Unsupported Windows update format".to_string());
   }
 
   emit_progress(
@@ -898,8 +963,8 @@ pub async fn download_and_install_update(
 ) -> Result<InstallUpdateOutcome, String> {
   let validated_url = validate_download_url(&req.download_url)?;
   let _guard = UpdateLockGuard::try_acquire()?;
-  let current_version = app.package_info().version.to_string();
-  let user_agent = format!("MusePrime/{current_version}");
+  let current_version = CURRENT_FORK_VERSION.to_string();
+  let user_agent = format!("MunajatAIHub/{current_version}");
   let fallback_name = default_filename_for_platform(&req.version, validated_url.as_str());
   let filename = sanitize_filename(req.filename.as_deref(), &fallback_name);
 
