@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-amar-screenshot"
+description = "Enables the amar_screenshot command without any pre-configured scope."
+commands.allow = ["amar_screenshot"]
+
+[[permission]]
+identifier = "deny-amar-screenshot"
+description = "Denies the amar_screenshot command without any pre-configured scope."
+commands.deny = ["amar_screenshot"]

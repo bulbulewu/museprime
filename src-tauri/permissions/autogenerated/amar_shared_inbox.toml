@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-amar-shared-inbox"
+description = "Enables the amar_shared_inbox command without any pre-configured scope."
+commands.allow = ["amar_shared_inbox"]
+
+[[permission]]
+identifier = "deny-amar-shared-inbox"
+description = "Denies the amar_shared_inbox command without any pre-configured scope."
+commands.deny = ["amar_shared_inbox"]

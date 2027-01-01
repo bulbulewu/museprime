@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-amar-sync-state-set"
+description = "Enables the amar_sync_state_set command without any pre-configured scope."
+commands.allow = ["amar_sync_state_set"]
+
+[[permission]]
+identifier = "deny-amar-sync-state-set"
+description = "Denies the amar_sync_state_set command without any pre-configured scope."
+commands.deny = ["amar_sync_state_set"]

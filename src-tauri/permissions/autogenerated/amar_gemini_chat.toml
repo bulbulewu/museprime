@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-amar-gemini-chat"
+description = "Enables the amar_gemini_chat command without any pre-configured scope."
+commands.allow = ["amar_gemini_chat"]
+
+[[permission]]
+identifier = "deny-amar-gemini-chat"
+description = "Denies the amar_gemini_chat command without any pre-configured scope."
+commands.deny = ["amar_gemini_chat"]
