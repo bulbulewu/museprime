@@ -1340,9 +1340,8 @@ async fn set_app_language(
     return Err("Only the account manager can change the app language".to_string());
   }
   let english = match language.as_str() {
-    "en" => true,
-    "zh-CN" => false,
-    _ => return Err("Unsupported app language".to_string()),
+    // This fork ships Bangla + English UI only; native shell is English.
+    _ => true,
   };
   app.state::<Arc<SessionManager>>().set_ui_language(english);
 
@@ -1351,7 +1350,7 @@ async fn set_app_language(
     let (toggle, quit, tooltip) = if english {
       ("Show / Hide Window", "Quit Munajat AI Hub", "Munajat AI Hub · AI Account Manager")
     } else {
-      ("显示 / 隐藏窗口", "退出 Munajat AI Hub", "Munajat AI Hub · AI 助手账号切换器")
+      ("Show / Hide Window", "Quit Munajat AI Hub", "Munajat AI Hub · AI Account Manager")
     };
     let items = app.state::<TrayItems>();
     items.toggle.set_text(toggle).map_err(|err| err.to_string())?;
@@ -3909,9 +3908,9 @@ pub fn run() {
         use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
         use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-        let toggle_item = MenuItem::with_id(app, "tray_toggle", "显示 / 隐藏窗口", true, None::<&str>)?;
+        let toggle_item = MenuItem::with_id(app, "tray_toggle", "Show / Hide Window", true, None::<&str>)?;
         let sep_item = PredefinedMenuItem::separator(app)?;
-        let quit_item = MenuItem::with_id(app, "tray_quit", "退出 Munajat AI Hub", true, None::<&str>)?;
+        let quit_item = MenuItem::with_id(app, "tray_quit", "Quit Munajat AI Hub", true, None::<&str>)?;
         let tray_menu = Menu::with_items(app, &[&toggle_item, &sep_item, &quit_item])?;
         let tray_icon = match app.default_window_icon().cloned() {
           Some(icon) => icon,

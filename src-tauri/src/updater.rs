@@ -11,7 +11,7 @@ const LATEST_MANIFEST_URL: &str =
 const GITHUB_LATEST_API_URL: &str =
   "https://api.github.com/repos/bulbulewu/museprime/releases/latest";
 /// Full fork version incl. fix suffix; keep in sync with src/app_brand.ts.
-const CURRENT_FORK_VERSION: &str = "0.9.17-fix1";
+const CURRENT_FORK_VERSION: &str = "0.9.18-fix1";
 const RELEASES_PAGE_URL: &str =
   "https://github.com/bulbulewu/museprime/releases";
 const RAW_SERVER_URL: &str = match option_env!("DIEHAO_SERVER_URL") {
