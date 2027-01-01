@@ -175,6 +175,12 @@
     "allow-stop-group-relay",
     "allow-amar-notify",
     "allow-amar-youtube-feed",
-    "allow-amar-license-check"
+    "allow-amar-license-check",
+    "allow-amar-fetch-url",
+    "allow-amar-gemini-chat",
+    "allow-amar-sync-state-set",
+    "allow-amar-sync-state-get",
+    "allow-amar-shared-inbox",
+    "allow-amar-screenshot"
   ]
 }
