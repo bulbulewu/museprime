@@ -705,6 +705,188 @@ export async function amarNotify(title: string, body: string): Promise<void> {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// In-app update check (user's GitHub fork releases only; no telemetry)
+// ---------------------------------------------------------------------------
+
+interface AmarUpdateResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseNotes: string;
+  downloadUrl: string | null;
+  sha256: string | null;
+  filename: string | null;
+  size: number | null;
+  releasePageUrl: string;
+}
+
+const UPDATE_PREFS_KEY = "munajat_update_v1";
+const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+interface AmarUpdatePrefs {
+  autoCheck: boolean;
+  lastCheckMs: number;
+  skipVersion: string;
+  lastNotifiedVersion: string;
+}
+
+function loadUpdatePrefs(): AmarUpdatePrefs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(UPDATE_PREFS_KEY) || "{}") as Partial<AmarUpdatePrefs>;
+    return {
+      autoCheck: raw.autoCheck !== false,
+      lastCheckMs: Number(raw.lastCheckMs) || 0,
+      skipVersion: String(raw.skipVersion || ""),
+      lastNotifiedVersion: String(raw.lastNotifiedVersion || ""),
+    };
+  } catch {
+    return { autoCheck: true, lastCheckMs: 0, skipVersion: "", lastNotifiedVersion: "" };
+  }
+}
+
+function saveUpdatePrefs(prefs: AmarUpdatePrefs): void {
+  try {
+    localStorage.setItem(UPDATE_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+}
+
+export function isAmarUpdateAutoCheck(): boolean {
+  return loadUpdatePrefs().autoCheck;
+}
+
+let updateCheckBusy = false;
+let updateInstallBusy = false;
+
+function dismissUpdateBanner(): void {
+  document.querySelector("#amar-update-banner")?.remove();
+}
+
+function showUpdateBanner(res: AmarUpdateResult): void {
+  dismissUpdateBanner();
+  const notes = (res.releaseNotes || "").trim().slice(0, 600);
+  const el = document.createElement("div");
+  el.id = "amar-update-banner";
+  el.className = "amar-update-banner";
+  el.innerHTML = `
+    <div class="amar-update-title">${amarT("Update available", "আপডেট এসেছে")}: Munajat AI Hub ${esc(res.latestVersion)}</div>
+    <div class="amar-update-sub">${amarT("You have", "আপনার আছে")} ${esc(res.currentVersion)} · ${amarT("accounts and logins stay", "account/login থাকবে")}</div>
+    ${notes ? `<pre class="amar-update-notes">${esc(notes)}</pre>` : ""}
+    <div class="amar-update-status" id="amar-update-status"></div>
+    <div class="amar-row">
+      <button class="amar-btn amar-btn-primary" id="amar-update-now" type="button" ${res.downloadUrl ? "" : "disabled"}>${amarT("Update now", "এখনই আপডেট")}</button>
+      <button class="amar-btn" id="amar-update-later" type="button">${amarT("Later", "পরে")}</button>
+      <button class="amar-btn" id="amar-update-skip" type="button">${amarT("Skip this version", "এই version বাদ")}</button>
+    </div>
+    <div class="amar-update-sub">${amarT(
+      "Android will ask you to confirm install; first time it may ask to allow installs from this app.",
+      "Android install confirm চাইবে; প্রথমবার এই app থেকে install allow করতে বলতে পারে।"
+    )}</div>`;
+  document.body.appendChild(el);
+  el.querySelector("#amar-update-later")?.addEventListener("click", dismissUpdateBanner);
+  el.querySelector("#amar-update-skip")?.addEventListener("click", () => {
+    const prefs = loadUpdatePrefs();
+    prefs.skipVersion = res.latestVersion;
+    saveUpdatePrefs(prefs);
+    dismissUpdateBanner();
+  });
+  el.querySelector("#amar-update-now")?.addEventListener("click", () => {
+    void installAmarUpdate(res);
+  });
+}
+
+async function installAmarUpdate(res: AmarUpdateResult): Promise<void> {
+  if (updateInstallBusy || !res.downloadUrl) return;
+  updateInstallBusy = true;
+  const statusEl = () => document.querySelector<HTMLElement>("#amar-update-status");
+  const setStatus = (text: string) => {
+    const n = statusEl();
+    if (n) n.textContent = text;
+  };
+  setStatus(amarT("Downloading update…", "আপডেট ডাউনলোড হচ্ছে…"));
+  let unlisten: (() => void) | null = null;
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    unlisten = await listen<{ percent: number | null; message: string }>(
+      "update-progress",
+      ({ payload }) => {
+        const pct = typeof payload.percent === "number" ? ` ${payload.percent}%` : "";
+        setStatus(`${amarT("Downloading update…", "আপডেট ডাউনলোড হচ্ছে…")}${pct}`);
+      }
+    );
+  } catch {
+    // progress events are desktop-only; Android shows its own installer UI
+  }
+  try {
+    const outcome = await invoke<{ status: string; message: string }>(
+      "download_and_install_update",
+      {
+        request: {
+          version: res.latestVersion,
+          downloadUrl: res.downloadUrl,
+          sha256: res.sha256,
+          filename: res.filename,
+        },
+      }
+    );
+    setStatus(outcome.message || amarT("Update ready.", "আপডেট তৈরি।"));
+  } catch (err) {
+    setStatus(
+      `${amarT("Update failed", "আপডেট হয়নি")}: ${err instanceof Error ? err.message : String(err)}`
+    );
+  } finally {
+    updateInstallBusy = false;
+    if (unlisten) unlisten();
+  }
+}
+
+export async function checkAmarUpdate(
+  manual: boolean,
+  toast?: (text: string) => void
+): Promise<void> {
+  if (updateCheckBusy || updateInstallBusy) return;
+  const prefs = loadUpdatePrefs();
+  if (!manual) {
+    if (!prefs.autoCheck) return;
+    if (Date.now() - prefs.lastCheckMs < UPDATE_CHECK_INTERVAL_MS) return;
+  }
+  updateCheckBusy = true;
+  try {
+    const res = await invoke<AmarUpdateResult>("check_for_updates");
+    prefs.lastCheckMs = Date.now();
+    if (res.hasUpdate && (manual || res.latestVersion !== prefs.skipVersion)) {
+      showUpdateBanner(res);
+      if (prefs.lastNotifiedVersion !== res.latestVersion) {
+        prefs.lastNotifiedVersion = res.latestVersion;
+        void amarNotify(
+          `Munajat AI Hub ${res.latestVersion} ${amarT("available", "এসেছে")}`,
+          amarT("Open the app and tap Update now.", "App খুলে Update now চাপুন।")
+        );
+      }
+    } else if (manual && toast) {
+      toast(
+        amarT(
+          `You are up to date (${res.currentVersion}).`,
+          `আপনি সর্বশেষ version-এ আছেন (${res.currentVersion})।`
+        )
+      );
+    }
+    saveUpdatePrefs(prefs);
+  } catch (err) {
+    // Auto-check stays silent offline; manual check reports the error.
+    if (manual && toast) {
+      toast(
+        `${amarT("Update check failed", "আপডেট যাচাই হয়নি")}: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  } finally {
+    updateCheckBusy = false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Biometric (Android plugin; desktop keeps PIN)
 // ---------------------------------------------------------------------------
@@ -836,6 +1018,10 @@ export function startAmarBackground(platform: string, onChange: () => void): voi
   if (amarState.license.panelUrl.trim()) {
     void amarLicenseCheck(platform).then(() => onChange());
   }
+  // Update check: on start (throttled to once/day inside), then hourly
+  // re-evaluation so a long-running app still notices within a day.
+  window.setTimeout(() => void checkAmarUpdate(false), 8000);
+  window.setInterval(() => void checkAmarUpdate(false), 60 * 60 * 1000);
   // Tools sync pull + Android shared-text inbox (both optional commands).
   void pullToolsSync(onChange);
   void checkAmarSharedInbox().then((text) => {
@@ -1220,6 +1406,16 @@ function renderSettingsTab(state: ManagerSnapshot): string {
       ? "Off (no panel configured — app works without a license)"
       : `${lic.state}${lic.expiresAt ? ` · expires ${lic.expiresAt}` : ""}${lic.message ? ` · ${lic.message}` : ""}`;
   return `
+    <div class="amar-section-title">${amarT("App update", "অ্যাপ আপডেট")}</div>
+    <p class="amar-sub">${amarT(
+      "Checks your GitHub fork releases once a day. When a new version is out you get a notification and an Update now button; accounts and logins stay.",
+      "প্রতিদিন একবার আপনার GitHub fork release যাচাই করে। নতুন version এলে notification ও Update now button পাবেন; account/login থাকবে।"
+    )} ${amarT("Current", "বর্তমান")}: v${AMAR_APP_VERSION}</p>
+    <div class="amar-row">
+      <button class="amar-btn" data-amar-update-check="1" type="button">${amarT("Check for updates", "আপডেট যাচাই করুন")}</button>
+      <button class="amar-btn ${isAmarUpdateAutoCheck() ? "is-active" : ""}" data-amar-update-auto="1" type="button">${amarT("Auto-check", "অটো যাচাই")}: ${isAmarUpdateAutoCheck() ? amarT("On", "চালু") : amarT("Off", "বন্ধ")}</button>
+    </div>
+
     <div class="amar-section-title">${amarT("Language / ভাষা", "ভাষা / Language")}</div>
     <div class="amar-row">
       <button class="amar-btn ${amarState.lang === "en" ? "is-active" : ""}" data-amar-lang="en" type="button">English</button>
@@ -2939,6 +3135,17 @@ function bindKnowledgeDebateQuick(state: ManagerSnapshot, cb: AmarCallbacks): vo
     a.href = screenshotDataUrl;
     a.download = `munajat-screenshot-${Date.now()}.png`;
     a.click();
+  });
+
+  // Settings: app update
+  on("[data-amar-update-check]", () => {
+    void checkAmarUpdate(true, cb.showToast);
+  });
+  on("[data-amar-update-auto]", () => {
+    const prefs = loadUpdatePrefs();
+    prefs.autoCheck = !prefs.autoCheck;
+    saveUpdatePrefs(prefs);
+    rerender();
   });
 
   // Settings: language / redaction / export / import
