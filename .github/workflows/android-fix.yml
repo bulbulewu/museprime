@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      VER: "0.9.17"
+      VER: "0.9.18"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,7 +39,7 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Stamp version 0.9.17
+      - name: Stamp version 0.9.18
         shell: bash
         run: |
           node -e '
@@ -279,11 +279,11 @@ jobs:
               exit 1
             fi
           done
-          cp "$apk" "out/MunajatAIHub_0.9.17-fix1_android.apk"
+          cp "$apk" "out/MunajatAIHub_0.9.18-fix1_android.apk"
           ls -lh out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MunajatAIHub_0.9.17-fix1_android
-          path: out/MunajatAIHub_0.9.17-fix1_android.apk
+          name: MunajatAIHub_0.9.18-fix1_android
+          path: out/MunajatAIHub_0.9.18-fix1_android.apk
           if-no-files-found: error
