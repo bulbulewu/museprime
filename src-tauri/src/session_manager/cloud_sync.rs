@@ -180,9 +180,13 @@ impl SessionManager {
       if include_history {
         locked.storage.include_history(&mut group_chats, &mut cue_direct_chats)?;
       }
+      // Tools state syncs PC<->phone regardless of the full-config toggle;
+      // the rest of app_config stays gated behind include_full_config.
+      let amar_tools_state = crate::sync_bundle::load_amar_tools_state(&locked.app_data_dir);
       let app_config = if include_full_config {
         let s = &locked.store.settings;
         Some(crate::sync_bundle::SyncAppConfigBundle {
+          amar_tools_state,
           computer_use: Some(s.computer_use.clone()),
           mcp_servers: s.mcp_servers.clone(),
           local_mcp: Some(s.local_mcp.clone()),
@@ -212,6 +216,11 @@ impl SessionManager {
             translation_secondary_lang: Some(s.translation_secondary_lang.clone()),
             translation_muse_uuids: s.translation_muse_uuids.clone(),
           }),
+        })
+      } else if amar_tools_state.is_some() {
+        Some(crate::sync_bundle::SyncAppConfigBundle {
+          amar_tools_state,
+          ..Default::default()
         })
       } else {
         None
@@ -412,6 +421,11 @@ impl SessionManager {
       crate::protocol_dot::DotOAuthCredentials,
     )> = Vec::new();
     let mut accepted_cookie_ts: HashMap<(ProviderId, String), u64> = HashMap::new();
+    // Tools state is applied even when full config restore is off.
+    let amar_tools_state = payload
+      .app_config
+      .as_ref()
+      .and_then(|cfg| cfg.amar_tools_state.clone());
 
     {
       let mut locked = self.inner.lock().await;
@@ -1143,6 +1157,12 @@ impl SessionManager {
           }
         } else {
           locked.store.cue_direct_chats.push(dc);
+        }
+      }
+
+      if let Some(tools_state) = &amar_tools_state {
+        if crate::sync_bundle::save_amar_tools_state(&locked.app_data_dir, tools_state).is_ok() {
+          restored_app_config = true;
         }
       }
 
