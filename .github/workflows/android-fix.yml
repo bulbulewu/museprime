@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      VER: "0.9.15"
+      VER: "0.9.16"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,7 +39,7 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Stamp version 0.9.15
+      - name: Stamp version 0.9.16
         shell: bash
         run: |
           node -e '
@@ -56,6 +56,122 @@ jobs:
 
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
+
+      - name: Patch Android share-sheet (ACTION_SEND text into shared_inbox.txt)
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib, re, sys
+
+          def warn(msg):
+              print(f"::warning::share-sheet patch: {msg}")
+
+          # --- (a) AndroidManifest.xml: ACTION_SEND intent-filter on MainActivity ---
+          try:
+              manifest = pathlib.Path("src-tauri/gen/android/app/src/main/AndroidManifest.xml")
+              s = manifest.read_text()
+              if "android.intent.action.SEND" in s:
+                  print("share-sheet: manifest already patched, skipping")
+              else:
+                  intent_filter = (
+                      "            <intent-filter>\n"
+                      '                <action android:name="android.intent.action.SEND" />\n'
+                      '                <category android:name="android.intent.category.DEFAULT" />\n'
+                      '                <data android:mimeType="text/plain" />\n'
+                      "            </intent-filter>\n"
+                  )
+                  # Prefer the MainActivity block; fall back to the first </activity>.
+                  m = re.search(r'(<activity[^>]*android:name="[^"]*MainActivity"[^>]*>.*?)(</activity>)', s, re.S)
+                  if m:
+                      block = m.group(1)
+                      # Ensure onNewIntent delivery when the app is already running.
+                      if "android:launchMode" not in block:
+                          block = re.sub(r'(<activity[^>]*?)(>)', r'\1 android:launchMode="singleTop"\2', block, count=1)
+                      s = s[:m.start()] + block + intent_filter + m.group(2) + s[m.end():]
+                      manifest.write_text(s)
+                      print("share-sheet: manifest patched (MainActivity)")
+                  elif "</activity>" in s:
+                      s = s.replace("</activity>", intent_filter + "        </activity>", 1)
+                      manifest.write_text(s)
+                      print("share-sheet: manifest patched (first activity fallback)")
+                  else:
+                      warn("no </activity> found in AndroidManifest.xml; share target not registered")
+          except Exception as e:
+              warn(f"manifest patch failed ({e}); continuing build without share target")
+
+          # --- (b) MainActivity.kt: write EXTRA_TEXT/EXTRA_SUBJECT to filesDir/shared_inbox.txt ---
+          try:
+              candidates = sorted(pathlib.Path("src-tauri/gen/android/app/src/main/java").rglob("MainActivity.kt"))
+              if not candidates:
+                  warn("MainActivity.kt not found under gen/android; skipping Kotlin patch")
+                  sys.exit(0)
+              kt_path = candidates[0]
+              s = kt_path.read_text()
+              if "shared_inbox.txt" in s:
+                  print("share-sheet: MainActivity.kt already patched, skipping")
+                  sys.exit(0)
+              if "class MainActivity" not in s:
+                  warn(f"class MainActivity not found in {kt_path}; skipping Kotlin patch")
+                  sys.exit(0)
+              # Imports (after the package line).
+              imports = []
+              if "import android.content.Intent" not in s:
+                  imports.append("import android.content.Intent")
+              if "import java.io.File" not in s:
+                  imports.append("import java.io.File")
+              has_oncreate = "override fun onCreate" in s
+              if not has_oncreate and "import android.os.Bundle" not in s:
+                  imports.append("import android.os.Bundle")
+              if imports:
+                  s, n = re.subn(r'^(package\s+[\w.]+[ \t]*\n)', r'\1\n' + "\n".join(imports) + "\n", s, count=1, flags=re.M)
+                  if n == 0:
+                      s = "\n".join(imports) + "\n\n" + s
+              helper = '''
+                private fun amarHandleSharedIntent(intent: Intent?) {
+                  try {
+                    if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+                      val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+                      val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                      val combined = listOf(subject, text).filter { it.isNotEmpty() }.joinToString("\\n")
+                      if (combined.isNotEmpty()) {
+                        File(filesDir, "shared_inbox.txt").writeText(combined)
+                      }
+                    }
+                  } catch (_: Exception) {
+                  }
+                }
+
+                override fun onNewIntent(intent: Intent) {
+                  super.onNewIntent(intent)
+                  setIntent(intent)
+                  amarHandleSharedIntent(intent)
+                }
+              '''
+              if not has_oncreate:
+                  helper += '''
+                override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  amarHandleSharedIntent(intent)
+                }
+              '''
+              # Insert helper methods just before the class-closing brace (last } in file).
+              idx = s.rfind("}")
+              if idx == -1:
+                  warn("no closing brace in MainActivity.kt; skipping Kotlin patch")
+                  sys.exit(0)
+              s = s[:idx] + helper + s[idx:]
+              # Call from the existing onCreate (cold start via share sheet).
+              if has_oncreate:
+                  s, n = re.subn(r'(super\.onCreate\(savedInstanceState\)[ \t]*\n)',
+                                 r'\1    amarHandleSharedIntent(intent)\n', s, count=1)
+                  if n == 0:
+                      warn("super.onCreate(savedInstanceState) not matched; cold-start share may be missed (onNewIntent still works)")
+              kt_path.write_text(s)
+              print(f"share-sheet: {kt_path} patched")
+          except SystemExit:
+              raise
+          except Exception as e:
+              warn(f"MainActivity.kt patch failed ({e}); continuing build without share handling")
+          PYEOF
 
       - name: Patch Gradle release signing & compressed jniLibs
         run: |
@@ -163,11 +279,11 @@ jobs:
               exit 1
             fi
           done
-          cp "$apk" "out/MunajatAIHub_0.9.15-fix1_android.apk"
+          cp "$apk" "out/MunajatAIHub_0.9.16-fix1_android.apk"
           ls -lh out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MunajatAIHub_0.9.15-fix1_android
-          path: out/MunajatAIHub_0.9.15-fix1_android.apk
+          name: MunajatAIHub_0.9.16-fix1_android
+          path: out/MunajatAIHub_0.9.16-fix1_android.apk
           if-no-files-found: error
