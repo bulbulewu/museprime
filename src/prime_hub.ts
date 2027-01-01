@@ -1,12 +1,23 @@
 import { APP_NAME, APP_NAME_VERSION } from "./app_brand";
 import type { AccountKey, AccountRecord, ManagerSnapshot, ProviderInfo } from "./types";
+import { getLanguage } from "./i18n";
 import {
+  accountInActiveWorkspace,
+  amarLang,
+  amarT,
   applyAmarProfile,
+  getAmarAccountMeta,
+  getAmarActiveWorkspace,
   getAmarHomePicture,
+  getAmarWorkspaces,
+  getAmarRecentAccountKeys,
   isAmarBiometricEnabled,
   isAmarFavorite,
+  isAmarRedactionEnabled,
   openAmarPanel,
+  redactAmarSecrets,
   toggleAmarFavorite,
+  trackAmarAccountUse,
 } from "./amar_features";
 
 export type PrimeCategory = "all" | "work" | "personal" | "research" | "creator";
@@ -20,6 +31,8 @@ export interface PrimeSitePreset {
   tagline: string;
   accent: string;
   isBuiltin?: boolean;
+  /** "work" presets are non-AI work sites launched as custom site accounts. */
+  kind?: "ai" | "work";
 }
 
 export const PRIME_AI_PRESETS: PrimeSitePreset[] = [
@@ -105,6 +118,48 @@ export const PRIME_AI_PRESETS: PrimeSitePreset[] = [
     tagline: "AI answer engine",
     accent: "#0891B2",
   },
+  // Custom work tiles (non-AI): launched as isolated custom site accounts,
+  // same flow as "+ Custom Site", so the login/session is saved per account.
+  {
+    id: "adobe-stock",
+    name: "Adobe Stock Contributor",
+    shortName: "Adobe Stock",
+    entryUrl: "https://contributor.stock.adobe.com/",
+    allowedHosts: "adobe.com, accounts.google.com",
+    tagline: "Work tile · Stock uploads & sales",
+    accent: "#EB1000",
+    kind: "work",
+  },
+  {
+    id: "dreamstime",
+    name: "Dreamstime",
+    shortName: "Dreamstime",
+    entryUrl: "https://www.dreamstime.com/",
+    allowedHosts: "dreamstime.com",
+    tagline: "Work tile · Stock marketplace",
+    accent: "#0E7490",
+    kind: "work",
+  },
+  {
+    id: "github",
+    name: "GitHub",
+    shortName: "GitHub",
+    entryUrl: "https://github.com/",
+    allowedHosts: "github.com",
+    tagline: "Work tile · Code & releases",
+    accent: "#24292F",
+    kind: "work",
+  },
+  {
+    id: "stock-studio",
+    name: "Stock Studio",
+    shortName: "Stock Studio",
+    entryUrl: "https://stock.bulbulhub.com/",
+    allowedHosts: "bulbulhub.com",
+    tagline: "Work tile · All stock accounts tracker",
+    accent: "#047857",
+    kind: "work",
+  },
 ];
 
 export const PRIME_CATEGORIES: Array<{ id: PrimeCategory; label: string }> = [
@@ -174,6 +229,8 @@ const accountTags = new Map<string, Exclude<PrimeCategory, "all">>();
 let activeHomeCategory: PrimeCategory = "all";
 let activeAccountsCategory: PrimeCategory = "all";
 let quickAddPickerOpen = false;
+let homeSearchQuery = "";
+let homeShowHidden = false;
 
 // Broadcast state
 let broadcastPrompt = "";
@@ -207,6 +264,17 @@ function escapeHtml(raw: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/** Hub labels follow Bangla if either the app language or the Tools
+ * language is set to Bangla. */
+function hubT(en: string, bn: string): string {
+  try {
+    if (getLanguage() === "bn" || amarLang() === "bn") return bn;
+  } catch {
+    // fall through to amarT
+  }
+  return amarT(en, bn);
 }
 
 export function accountTagKey(providerId: string, uuid: string): string {
@@ -355,6 +423,12 @@ export function detectAiBrandKey(provider: Pick<ProviderInfo, "id" | "name" | "s
   if (haystack.includes("perplexity")) return "perplexity";
   if (haystack.includes("copilot") || haystack.includes("microsoft.com")) return "copilot";
   if (haystack.includes("kimi") || haystack.includes("moonshot")) return "kimi";
+  // Work tiles: match the custom provider created from the preset so a
+  // second tap reopens the existing account instead of creating a duplicate.
+  if (haystack.includes("stock.bulbulhub.com") || haystack.includes("stock studio")) return "stock-studio";
+  if (haystack.includes("adobe")) return "adobe-stock";
+  if (haystack.includes("dreamstime")) return "dreamstime";
+  if (haystack.includes("github")) return "github";
   if (provider.id === "muse" || haystack.includes("muse")) return "muse";
   return null;
 }
@@ -382,6 +456,14 @@ export function renderAiBrandSvg(brandKey: string, extraClass = ""): string {
       return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7 7 0 0 1 7 7c0 2.4-1.2 4.2-3 5.4V19a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-3.6C6.2 14.2 5 12.4 5 10a7 7 0 0 1 7-7z"/><path d="M9 21h6"/></svg></span>`;
     case "kimi":
       return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5v14"/><path d="M17 5l-7 7 7 7"/></svg></span>`;
+    case "adobe-stock":
+      return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M9.2 3h5.6L21 21h-4.4l-1.5-4.2H9L7.5 21H3L9.2 3zm2.8 5.2L10 14h4.1L12 8.2z"/></svg></span>`;
+    case "dreamstime":
+      return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>`;
+    case "github":
+      return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3a9 9 0 0 0-2.8 17.6c.4.1.6-.2.6-.4v-1.5c-2.5.5-3-1.2-3-1.2-.4-1-1-1.3-1-1.3-.8-.6.1-.6.1-.6.9.1 1.4.9 1.4.9.8 1.4 2.1 1 2.6.7.1-.6.3-1 .6-1.2-2-.2-4.1-1-4.1-4.4 0-1 .3-1.8.9-2.4-.1-.2-.4-1.1.1-2.4 0 0 .7-.2 2.4.9a8.3 8.3 0 0 1 4.4 0c1.7-1.1 2.4-.9 2.4-.9.5 1.3.2 2.2.1 2.4.6.6.9 1.4.9 2.4 0 3.4-2.1 4.2-4.1 4.4.3.3.6.9.6 1.7v2.6c0 .2.2.5.6.4A9 9 0 0 0 12 3z"/></svg></span>`;
+    case "stock-studio":
+      return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-8"/><path d="M21 20H3"/></svg></span>`;
     default:
       return `<span class="ph-brand-badge ph-brand-custom ${escapeHtml(extraClass)}" aria-hidden="true">${escapeHtml(brandKey.slice(0, 1).toUpperCase())}</span>`;
   }
@@ -454,6 +536,157 @@ function formatCategoryLabel(cat: Exclude<PrimeCategory, "all">): string {
   return cat.charAt(0).toUpperCase() + cat.slice(1);
 }
 
+// --- Amar account meta / recency / workspace (defensive against shape drift) ---
+
+interface AmarMetaView {
+  tagText: string;
+  noteText: string;
+  hiddenLabel: string; // "" when visible, otherwise Done/Snoozed label
+}
+
+function amarMetaView(providerId: string, uuid: string): AmarMetaView {
+  const view: AmarMetaView = { tagText: "", noteText: "", hiddenLabel: "" };
+  try {
+    const meta = getAmarAccountMeta(providerId, uuid) as unknown as
+      | Record<string, unknown>
+      | null
+      | undefined;
+    if (!meta || typeof meta !== "object") return view;
+    const tagRaw = meta.tag ?? meta.tags;
+    view.tagText = Array.isArray(tagRaw)
+      ? tagRaw.map((x) => String(x)).filter(Boolean).join(", ")
+      : typeof tagRaw === "string"
+        ? tagRaw
+        : "";
+    view.noteText = typeof meta.note === "string" ? meta.note : "";
+    const now = Date.now();
+    const doneUntil = Number(meta.doneUntilMs ?? meta.doneUntil ?? 0);
+    const snoozeUntil = Number(meta.snoozeUntilMs ?? meta.snoozeUntil ?? 0);
+    if (doneUntil > now) view.hiddenLabel = hubT("Done", "সম্পন্ন");
+    else if (snoozeUntil > now) view.hiddenLabel = hubT("Snoozed", "পরে দেখব");
+  } catch {
+    // Amar meta unavailable: account stays fully visible.
+  }
+  return view;
+}
+
+function activeWorkspaceId(): string {
+  try {
+    return String(getAmarActiveWorkspace() || "all");
+  } catch {
+    return "all";
+  }
+}
+
+function workspaceLabel(id: string): string {
+  try {
+    const match = getAmarWorkspaces().find((w) => w.id === id);
+    if (match?.name) return match.name;
+  } catch {
+    // fall back to the raw id
+  }
+  return id;
+}
+
+function accountInWorkspace(providerId: string, uuid: string): boolean {
+  try {
+    return accountInActiveWorkspace(providerId, uuid);
+  } catch {
+    return true;
+  }
+}
+
+function recentAccounts(state: ManagerSnapshot, limit: number): AccountRecord[] {
+  const out: AccountRecord[] = [];
+  const seen = new Set<string>();
+  try {
+    const raw = getAmarRecentAccountKeys(limit) as unknown;
+    const entries: unknown[] = Array.isArray(raw) ? raw : [];
+    for (const entry of entries) {
+      let providerId = "";
+      let uuid = "";
+      if (typeof entry === "string") {
+        const idx = entry.indexOf(":");
+        if (idx <= 0) continue;
+        providerId = entry.slice(0, idx);
+        uuid = entry.slice(idx + 1);
+      } else if (entry && typeof entry === "object") {
+        const obj = entry as Record<string, unknown>;
+        providerId = String(obj.providerId ?? obj.provider ?? "");
+        uuid = String(obj.uuid ?? obj.accountUuid ?? "");
+        if ((!providerId || !uuid) && typeof obj.key === "string") {
+          const idx = obj.key.indexOf(":");
+          if (idx > 0) {
+            providerId = obj.key.slice(0, idx);
+            uuid = obj.key.slice(idx + 1);
+          }
+        }
+      }
+      if (!providerId || !uuid) continue;
+      const key = accountTagKey(providerId, uuid);
+      if (seen.has(key)) continue;
+      const acc = state.accounts.find((a) => a.providerId === providerId && a.uuid === uuid);
+      if (!acc) continue;
+      seen.add(key);
+      out.push(acc);
+      if (out.length >= limit) break;
+    }
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+function accountMatchesSearch(
+  acc: AccountRecord,
+  providerMap: Map<string, ProviderInfo>,
+  query: string
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const prov = providerMap.get(acc.providerId);
+  const meta = amarMetaView(acc.providerId, acc.uuid);
+  const haystack = [
+    acc.alias,
+    acc.providerId,
+    prov?.name ?? "",
+    prov?.shortName ?? "",
+    formatCategoryLabel(getAccountCategory(acc.providerId, acc.uuid)),
+    meta.tagText,
+    meta.noteText,
+  ]
+    .join(" ")
+    .toLowerCase();
+  return q.split(/\s+/).every((part) => haystack.includes(part));
+}
+
+/**
+ * Apply the Amar profile, then (when enabled) redact secrets before the
+ * prompt is copied or sent. The input box keeps the user's original text.
+ */
+function prepareOutboundPrompt(raw: string, showToast: ((text: string) => void) | null): string {
+  let prompt = applyAmarProfile(raw.trim());
+  try {
+    if (prompt && isAmarRedactionEnabled()) {
+      const result = redactAmarSecrets(prompt);
+      if (result && typeof result.text === "string") {
+        prompt = result.text;
+        if (result.count > 0 && showToast) {
+          showToast(
+            hubT(
+              `Redacted ${result.count} secret(s) before sending`,
+              `পাঠানোর আগে ${result.count}টি গোপন তথ্য লুকানো হয়েছে`
+            )
+          );
+        }
+      }
+    }
+  } catch {
+    // Redaction must never block sending the user's own prompt.
+  }
+  return prompt;
+}
+
 function renderHubAccountCard(
   state: ManagerSnapshot,
   acc: AccountRecord,
@@ -471,9 +704,10 @@ function renderHubAccountCard(
   const isActive =
     state.activeAccount?.providerId === acc.providerId && state.activeAccount?.uuid === acc.uuid;
   const quotaPct = typeof acc.quotaPercent === "number" ? Math.min(100, Math.max(0, acc.quotaPercent)) : null;
+  const meta = amarMetaView(acc.providerId, acc.uuid);
 
   return `
-    <div class="ph-account-card ${isActive ? "is-active" : ""}" data-ph-open-provider="${escapeHtml(acc.providerId)}" data-ph-open-uuid="${escapeHtml(acc.uuid)}" role="button" tabindex="0">
+    <div class="ph-account-card ${isActive ? "is-active" : ""} ${meta.hiddenLabel ? "is-dimmed" : ""}" data-ph-open-provider="${escapeHtml(acc.providerId)}" data-ph-open-uuid="${escapeHtml(acc.uuid)}" role="button" tabindex="0">
       <div class="ph-account-avatar-wrap">
         ${badgeHtml}
         <span class="ph-status-dot ${isConnected ? "online" : "idle"}" title="${isConnected ? "Connected" : "Sign in needed"}"></span>
@@ -482,6 +716,7 @@ function renderHubAccountCard(
         <div class="ph-account-top">
           <span class="ph-account-name">${escapeHtml(acc.alias)}</span>
           ${isActive ? `<span class="ph-live-chip">Current</span>` : ""}
+          ${meta.hiddenLabel ? `<span class="ph-hidden-chip">${escapeHtml(meta.hiddenLabel)}</span>` : ""}
         </div>
         <div class="ph-account-meta">
           <span class="ph-provider-pill">${escapeHtml(provName)}</span>
@@ -498,6 +733,11 @@ function renderHubAccountCard(
               : ""
           }
         </div>
+        ${
+          meta.tagText || meta.noteText
+            ? `<div class="ph-account-note">${meta.tagText ? `<span class="ph-meta-tag">#${escapeHtml(meta.tagText)}</span>` : ""}${meta.noteText ? `<span>${escapeHtml(meta.noteText)}</span>` : ""}</div>`
+            : ""
+        }
       </div>
       <button class="ph-fav-btn ${isAmarFavorite(acc.providerId, acc.uuid) ? "is-fav" : ""}" data-ph-fav-provider="${escapeHtml(acc.providerId)}" data-ph-fav-uuid="${escapeHtml(acc.uuid)}" title="Favorite" type="button" aria-label="Toggle favorite">${isAmarFavorite(acc.providerId, acc.uuid) ? "★" : "☆"}</button>
       <span class="ph-account-chevron" aria-hidden="true">›</span>
@@ -516,10 +756,31 @@ export function renderPrimeHomeView(
   const platforms = countActivePlatforms(state);
   const pinEnabled = isPrivacyPinEnabled();
 
-  const filteredAccounts = state.accounts.filter((acc) => {
-    if (activeHomeCategory === "all") return true;
-    return getAccountCategory(acc.providerId, acc.uuid) === activeHomeCategory;
-  });
+  const workspaceId = activeWorkspaceId();
+  const workspaceFiltered = workspaceId !== "all";
+  const searching = homeSearchQuery.trim().length > 0;
+  const inScope = (acc: AccountRecord): boolean => {
+    if (activeHomeCategory !== "all" && getAccountCategory(acc.providerId, acc.uuid) !== activeHomeCategory) {
+      return false;
+    }
+    if (workspaceFiltered && !accountInWorkspace(acc.providerId, acc.uuid)) return false;
+    if (searching && !accountMatchesSearch(acc, providerMap, homeSearchQuery)) return false;
+    return true;
+  };
+  const scopedAccounts = state.accounts.filter(inScope);
+  const hiddenCount = scopedAccounts.filter(
+    (acc) => amarMetaView(acc.providerId, acc.uuid).hiddenLabel
+  ).length;
+  // Done/snoozed accounts stay out of the main grid unless the user asks to
+  // see them, or is explicitly searching (then they show dimmed).
+  const filteredAccounts =
+    homeShowHidden || searching
+      ? scopedAccounts
+      : scopedAccounts.filter((acc) => !amarMetaView(acc.providerId, acc.uuid).hiddenLabel);
+
+  const recents = recentAccounts(state, 6);
+  const continueAccount = recents[0] ?? null;
+  const recentRow = recents.slice(1, 6);
 
   const presetCounts = new Map<string, number>();
   for (const acc of state.accounts) {
@@ -561,7 +822,7 @@ export function renderPrimeHomeView(
           <div class="ph-topbar-actions">
             <span class="ph-unlimited-badge">∞ Unlimited · Free</span>
             <button class="ph-btn ph-btn-ghost" data-ph-action="lock" type="button">${ICON_PH_LOCK}<span>${pinEnabled ? "Lock Now" : "Privacy Lock"}</span></button>
-            <button class="ph-btn ph-btn-primary" data-ph-action="add-account" type="button">${ICON_PH_PLUS}<span>Add Account</span></button>
+            <button class="ph-btn ph-btn-primary" data-ph-action="add-account" type="button">${ICON_PH_PLUS}<span>${hubT("Add Account", "অ্যাকাউন্ট যোগ করুন")}</span></button>
           </div>
         </header>
       `
@@ -572,7 +833,7 @@ export function renderPrimeHomeView(
         <section class="ph-hero-card">
           <div class="ph-hero-head">
             <div>
-              <div class="ph-hero-title">Your AI Workspace</div>
+              <div class="ph-hero-title">${hubT("Your AI Workspace", "আপনার AI ওয়ার্কস্পেস")}</div>
               <div class="ph-hero-sub">Tap any account to jump straight into its isolated session.</div>
             </div>
             <button class="ph-hero-add-btn" data-ph-action="toggle-quick-add" type="button">
@@ -598,6 +859,39 @@ export function renderPrimeHomeView(
             </button>
           </div>
         </section>
+
+        ${
+          continueAccount
+            ? `
+        <section class="ph-section ph-continue-section">
+          <div class="ph-section-head">
+            <span class="ph-section-title">${hubT("Continue", "যেখানে ছিলেন")}</span>
+          </div>
+          <div class="ph-accounts-grid">
+            ${renderHubAccountCard(state, continueAccount, providerMap, isNativeFn(continueAccount))}
+          </div>
+          ${
+            recentRow.length > 0
+              ? `
+          <div class="ph-recent-row" aria-label="${escapeHtml(hubT("Recent accounts", "সাম্প্রতিক অ্যাকাউন্ট"))}">
+            <span class="ph-recent-label">${hubT("Recent", "সাম্প্রতিক")}</span>
+            ${recentRow
+              .map((acc) => {
+                const prov = providerMap.get(acc.providerId);
+                const brandKey = prov ? detectAiBrandKey(prov) : null;
+                return `
+                  <button class="ph-recent-chip" data-ph-open-provider="${escapeHtml(acc.providerId)}" data-ph-open-uuid="${escapeHtml(acc.uuid)}" type="button" title="${escapeHtml(prov?.shortName || prov?.name || acc.providerId)}">
+                    ${brandKey ? renderAiBrandSvg(brandKey, "ph-chip-icon") : `<span class="ph-brand-badge ph-brand-custom ph-chip-icon">${escapeHtml((prov?.shortName || "A").slice(0, 1).toUpperCase())}</span>`}
+                    <span class="ph-chip-name">${escapeHtml(acc.alias)}</span>
+                  </button>`;
+              })
+              .join("")}
+          </div>`
+              : ""
+          }
+        </section>`
+            : ""
+        }
 
         ${
           quickAddPickerOpen
@@ -628,33 +922,33 @@ export function renderPrimeHomeView(
 
         <section class="ph-section">
           <div class="ph-section-head">
-            <span class="ph-section-title">Quick Actions</span>
+            <span class="ph-section-title">${hubT("Quick Actions", "দ্রুত কাজ")}</span>
             <button class="ph-link-btn" data-ph-action="goto-accounts" type="button">Manage all →</button>
           </div>
           <div class="ph-actions-grid">
             <button class="ph-action-tile" data-ph-action="goto-accounts" type="button">
               <span class="ph-action-icon ph-ic-blue">${ICON_PH_ACCOUNTS}</span>
-              <span class="ph-action-label">Accounts</span>
+              <span class="ph-action-label">${hubT("Accounts", "অ্যাকাউন্ট")}</span>
             </button>
             <button class="ph-action-tile" data-ph-action="prompts" type="button">
               <span class="ph-action-icon ph-ic-emerald">${ICON_PH_SPARK}</span>
-              <span class="ph-action-label">Prompts</span>
+              <span class="ph-action-label">${hubT("Prompts", "প্রম্পট")}</span>
             </button>
             <button class="ph-action-tile" data-ph-action="goto-broadcast" type="button">
               <span class="ph-action-icon ph-ic-cyan">${ICON_PH_BROADCAST}</span>
-              <span class="ph-action-label">Broadcast</span>
+              <span class="ph-action-label">${hubT("Broadcast", "ব্রডকাস্ট")}</span>
             </button>
             <button class="ph-action-tile" data-ph-action="goto-compare" type="button">
               <span class="ph-action-icon ph-ic-amber">${ICON_PH_COMPARE}</span>
-              <span class="ph-action-label">Compare</span>
+              <span class="ph-action-label">${hubT("Compare", "তুলনা")}</span>
             </button>
             <button class="ph-action-tile" data-ph-action="theme" type="button">
               <span class="ph-action-icon ph-ic-slate">${ICON_PH_THEME}</span>
-              <span class="ph-action-label">Themes</span>
+              <span class="ph-action-label">${hubT("Themes", "থিম")}</span>
             </button>
             <button class="ph-action-tile" data-ph-action="amar-tools" type="button">
               <span class="ph-action-icon ph-ic-emerald">${ICON_PH_SPARK}</span>
-              <span class="ph-action-label">Tools</span>
+              <span class="ph-action-label">${hubT("Tools", "টুলস")}</span>
             </button>
             <button class="ph-action-tile" data-ph-action="lock-settings" type="button">
               <span class="ph-action-icon ph-ic-rose">${ICON_PH_LOCK}</span>
@@ -665,14 +959,14 @@ export function renderPrimeHomeView(
 
         <section class="ph-section">
           <div class="ph-section-head">
-            <span class="ph-section-title">AI Platforms</span>
+            <span class="ph-section-title">${hubT("AI Platforms", "AI প্ল্যাটফর্ম ও ওয়ার্ক টাইল")}</span>
             <button class="ph-link-btn" data-ph-action="custom-site" type="button">+ Custom Site</button>
           </div>
           <div class="ph-platforms-strip">
             ${PRIME_AI_PRESETS.map((p) => {
               const cnt = presetCounts.get(p.id) ?? 0;
               return `
-                <button class="ph-platform-chip ${cnt > 0 ? "has-accounts" : ""}" data-ph-launch-preset="${escapeHtml(p.id)}" type="button">
+                <button class="ph-platform-chip ${cnt > 0 ? "has-accounts" : ""} ${p.kind === "work" ? "is-work-tile" : ""}" data-ph-launch-preset="${escapeHtml(p.id)}" title="${escapeHtml(p.tagline)}" type="button">
                   ${renderAiBrandSvg(p.id, "ph-chip-icon")}
                   <span class="ph-chip-name">${escapeHtml(p.name)}</span>
                   ${cnt > 0 ? `<span class="ph-chip-count">${cnt}</span>` : `<span class="ph-chip-plus">+</span>`}
@@ -687,7 +981,7 @@ export function renderPrimeHomeView(
             ? `
         <section class="ph-section">
           <div class="ph-section-head">
-            <span class="ph-section-title">★ Favorites</span>
+            <span class="ph-section-title">★ ${hubT("Favorites", "পছন্দের")}</span>
           </div>
           <div class="ph-accounts-grid">
             ${state.accounts
@@ -701,16 +995,29 @@ export function renderPrimeHomeView(
 
         <section class="ph-section">
           <div class="ph-section-head">
-            <span class="ph-section-title">Your Accounts (${filteredAccounts.length})</span>
-            <button class="ph-pill-cta" data-ph-action="add-account" type="button">${ICON_PH_PLUS}<span>Add Account</span></button>
+            <span class="ph-section-title">${hubT("Your Accounts", "আপনার অ্যাকাউন্ট")} (${filteredAccounts.length})</span>
+            <button class="ph-pill-cta" data-ph-action="add-account" type="button">${ICON_PH_PLUS}<span>${hubT("Add Account", "অ্যাকাউন্ট যোগ করুন")}</span></button>
           </div>
           ${renderCategoryFilterBar(state, activeHomeCategory, "home")}
+          <div class="ph-home-tools">
+            <input id="ph-home-search" class="ph-home-search" type="search" autocomplete="off" placeholder="${escapeHtml(hubT("Search accounts by name, platform, tag or note…", "নাম, প্ল্যাটফর্ম, ট্যাগ বা নোট দিয়ে খুঁজুন…"))}" value="${escapeHtml(homeSearchQuery)}" aria-label="${escapeHtml(hubT("Search accounts", "অ্যাকাউন্ট খুঁজুন"))}" />
+            ${
+              workspaceFiltered
+                ? `<button class="ph-workspace-chip" data-ph-action="open-workspace" type="button" title="${escapeHtml(hubT("Workspace filter is on — tap to change or clear", "ওয়ার্কস্পেস ফিল্টার চালু — বদলাতে বা তুলতে ট্যাপ করুন"))}">${hubT("Workspace", "ওয়ার্কস্পেস")}: ${escapeHtml(workspaceLabel(workspaceId))} ✕</button>`
+                : ""
+            }
+            ${
+              hiddenCount > 0 && !searching
+                ? `<button class="ph-hidden-toggle ${homeShowHidden ? "is-on" : ""}" data-ph-action="toggle-hidden" type="button">${homeShowHidden ? hubT("Hide done/snoozed", "সম্পন্ন/পরে লুকান") : `${hubT("Show hidden", "লুকানো দেখান")} (${hiddenCount})`}</button>`
+                : ""
+            }
+          </div>
           ${
             filteredAccounts.length === 0
               ? `
             <div class="ph-empty-card">
-              <div class="ph-empty-title">${activeHomeCategory === "all" ? "No AI accounts yet" : `No accounts in ${formatCategoryLabel(activeHomeCategory)}`}</div>
-              <div class="ph-empty-sub">${activeHomeCategory === "all" ? "Tap any AI platform above or click Add Account to create your first isolated workspace." : "Tap any account's tag pill to move it into this category, or switch back to All."}</div>
+              <div class="ph-empty-title">${searching ? hubT("No accounts match your search", "খোঁজের সাথে কোনো অ্যাকাউন্ট মেলেনি") : workspaceFiltered ? hubT("No accounts in this workspace", "এই ওয়ার্কস্পেসে কোনো অ্যাকাউন্ট নেই") : activeHomeCategory === "all" ? "No AI accounts yet" : `No accounts in ${formatCategoryLabel(activeHomeCategory)}`}</div>
+              <div class="ph-empty-sub">${searching ? hubT("Try a different name, platform, tag or note.", "অন্য নাম, প্ল্যাটফর্ম, ট্যাগ বা নোট দিয়ে চেষ্টা করুন।") : workspaceFiltered ? hubT("Tap the workspace chip above to change or clear the filter.", "ফিল্টার বদলাতে বা তুলতে উপরের ওয়ার্কস্পেস চিপে ট্যাপ করুন।") : activeHomeCategory === "all" ? "Tap any AI platform above or click Add Account to create your first isolated workspace." : "Tap any account's tag pill to move it into this category, or switch back to All."}</div>
               <div class="ph-empty-actions">
                 ${activeHomeCategory !== "all" ? `<button class="ph-btn ph-btn-ghost" data-ph-cat-scope="home" data-ph-cat="all" type="button">Show All</button>` : ""}
                 <button class="ph-btn ph-btn-primary" data-ph-action="add-account" type="button">${ICON_PH_PLUS}<span>Add AI Account</span></button>
@@ -852,7 +1159,7 @@ export function renderPrimeBroadcastView(
           <section class="ph-card">
             <div class="ph-section-head">
               <span class="ph-section-title">Delivery Queue (${broadcastResults.length})</span>
-              <button class="ph-link-btn" data-ph-copy-text="${escapeHtml(broadcastPrompt)}" type="button">${ICON_PH_COPY} Copy Prompt</button>
+              <button class="ph-link-btn" data-ph-copy-text="${escapeHtml(prepareOutboundPrompt(broadcastPrompt, null))}" type="button">${ICON_PH_COPY} Copy Prompt</button>
             </div>
             <div class="ph-result-list">
               ${broadcastResults
@@ -1221,12 +1528,34 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
     });
   });
 
-  // Open account card
+  // Home account search (alias / provider / tag / note)
+  const homeSearchEl = document.querySelector<HTMLInputElement>("#ph-home-search");
+  homeSearchEl?.addEventListener("input", () => {
+    homeSearchQuery = homeSearchEl.value;
+    const caret = homeSearchEl.selectionStart;
+    cb.rerender();
+    const next = document.querySelector<HTMLInputElement>("#ph-home-search");
+    if (next) {
+      next.focus({ preventScroll: true });
+      try {
+        next.setSelectionRange(caret, caret);
+      } catch {
+        // search inputs may not support selection in some webviews
+      }
+    }
+  });
+
+  // Open account card (hub grid, Continue, Recent, Compare column)
   document.querySelectorAll<HTMLElement>("[data-ph-open-provider]").forEach((el) => {
     el.addEventListener("click", () => {
       const pid = el.dataset.phOpenProvider;
       const uuid = el.dataset.phOpenUuid;
       if (!pid || !uuid) return;
+      try {
+        trackAmarAccountUse(pid, uuid, "open");
+      } catch {
+        // usage tracking must never block opening the account
+      }
       void cb.openAccount(pid, uuid);
     });
   });
@@ -1300,6 +1629,12 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
         cb.rerender();
       } else if (action === "amar-tools") {
         openAmarPanel("skills");
+        cb.rerender();
+      } else if (action === "open-workspace") {
+        openAmarPanel("workspace");
+        cb.rerender();
+      } else if (action === "toggle-hidden") {
+        homeShowHidden = !homeShowHidden;
         cb.rerender();
       } else if (action === "lock-settings") {
         openPrivacyLockModal();
@@ -1377,10 +1712,18 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
   }
 
   document.querySelector<HTMLButtonElement>("#ph-broadcast-send-btn")?.addEventListener("click", async () => {
-    const prompt = applyAmarProfile(broadcastPrompt.trim());
+    // Redacted copy is sent/copied; the input box keeps the original text.
+    const prompt = prepareOutboundPrompt(broadcastPrompt, cb.showToast);
     if (!prompt || broadcastSelectedKeys.size === 0 || broadcastRunning) return;
     const targets = state.accounts.filter((a) => broadcastSelectedKeys.has(accountTagKey(a.providerId, a.uuid)));
     if (targets.length === 0) return;
+    for (const acc of targets) {
+      try {
+        trackAmarAccountUse(acc.providerId, acc.uuid, "send");
+      } catch {
+        // ignore tracking failures
+      }
+    }
 
     broadcastRunning = true;
     await copyToClipboard(prompt);
@@ -1445,11 +1788,18 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
       const uuid = btn.dataset.phBroadcastOpenUuid;
       if (!pid || !uuid) return;
       if (broadcastPrompt.trim()) {
-        await copyToClipboard(broadcastPrompt.trim());
+        // Copy the same profiled/redacted prompt that was broadcast,
+        // never the raw input (which may contain secrets).
+        await copyToClipboard(prepareOutboundPrompt(broadcastPrompt, cb.showToast));
       }
       const match = broadcastResults.find((r) => r.providerId === pid && r.uuid === uuid);
       if (match && match.mode === "web") {
         match.status = "opened";
+      }
+      try {
+        trackAmarAccountUse(pid, uuid, "open");
+      } catch {
+        // ignore tracking failures
       }
       void cb.openAccount(pid, uuid);
     });
@@ -1504,10 +1854,18 @@ export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks
   });
 
   document.querySelector<HTMLButtonElement>("#ph-compare-run-btn")?.addEventListener("click", async () => {
-    const prompt = applyAmarProfile(comparePrompt.trim());
+    // Redacted copy is sent/copied; the input box keeps the original text.
+    const prompt = prepareOutboundPrompt(comparePrompt, cb.showToast);
     if (!prompt || compareSelectedKeys.size === 0 || compareRunning) return;
     const targets = state.accounts.filter((a) => compareSelectedKeys.has(accountTagKey(a.providerId, a.uuid)));
     if (targets.length === 0) return;
+    for (const acc of targets) {
+      try {
+        trackAmarAccountUse(acc.providerId, acc.uuid, "send");
+      } catch {
+        // ignore tracking failures
+      }
+    }
 
     compareRunning = true;
     await copyToClipboard(prompt);

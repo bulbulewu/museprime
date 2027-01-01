@@ -60,6 +60,7 @@ import {
   renderAmarLicenseGate,
   renderAmarPanel,
   startAmarBackground,
+  trackAmarAccountUse,
 } from "./amar_features";
 import {
   ICON_PH_ACCOUNTS,
@@ -2338,7 +2339,9 @@ let themeMode: ThemeMode = loadSavedThemeMode();
 let nativeLanguageUpdate = Promise.resolve();
 
 function syncNativeLanguage(): Promise<void> {
-  const language = getLanguage();
+  // The native shell (tray/menus) only knows zh-CN/en; Bangla UI falls back
+  // to English there instead of sending a language it may reject.
+  const language = getLanguage() === "bn" ? "en" : getLanguage();
   document.title = APP_NAME_VERSION;
   nativeLanguageUpdate = nativeLanguageUpdate
     .then(() => invoke<void>("set_app_language", { language }))
@@ -8839,6 +8842,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <select id="modal-language-select" class="modal-input setting-select">
           <option value="zh-CN" lang="zh-CN" ${getLanguage() === "zh-CN" ? "selected" : ""}>简体中文</option>
           <option value="en" lang="en" ${getLanguage() === "en" ? "selected" : ""}>English</option>
+          <option value="bn" lang="bn" ${getLanguage() === "bn" ? "selected" : ""}>বাংলা (Bangla)</option>
         </select>
       </label>
       <div class="appearance-section">
@@ -17156,8 +17160,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     },
     quickLaunchPreset: async (preset: PrimeSitePreset) => {
       const curState = snapshot ?? state;
+      // AI presets match their builtin provider; work tiles (Adobe Stock,
+      // Dreamstime, GitHub, Stock Studio) match the custom site provider
+      // created on first launch, so repeat taps reopen the saved account
+      // instead of creating duplicates or asking to sign in again.
       const matchedProvider = curState.providers.find(
-        (p) => p.enabled && (p.id === preset.id || detectAiBrandKey(p) === preset.id)
+        (p) =>
+          p.enabled &&
+          (p.id === preset.id || detectAiBrandKey(p) === preset.id || p.name === preset.name)
       );
       if (matchedProvider) {
         const existingAccount = curState.accounts.find((a) => a.providerId === matchedProvider.id);
@@ -17167,6 +17177,11 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           }
           viewMode = "provider";
           clearUnreadForTarget(unreadKeyForAccount(matchedProvider.id, existingAccount.uuid));
+          try {
+            trackAmarAccountUse(matchedProvider.id, existingAccount.uuid, "open");
+          } catch {
+            // usage tracking must never block opening the account
+          }
           await callCommand("switch_account", { providerId: matchedProvider.id, uuid: existingAccount.uuid });
           syncDesktopOverlayActive();
           return;
@@ -19967,7 +19982,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           {
             label: t("全体成员"),
             sub: t("向全部有效成员转发"),
-            insert: getLanguage() === "en" ? "all" : "全体成员",
+            insert: getLanguage() !== "zh-CN" ? "all" : "全体成员",
           },
           ...groupByMemberCategory(
             state,
@@ -20381,7 +20396,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector<HTMLSelectElement>("#modal-language-select")?.addEventListener("change", (event) => {
     const value = (event.currentTarget as HTMLSelectElement).value;
-    if (value !== "zh-CN" && value !== "en") return;
+    if (value !== "zh-CN" && value !== "en" && value !== "bn") return;
     setLanguage(value);
     void syncNativeLanguage();
     rerenderPreservingScroll();
@@ -28211,6 +28226,23 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener("keydown", async (ev) => {
+    // Ctrl/Cmd+M: Quick Ask. Works from hub/desktop/mobile shells (the Amar
+    // panel is rendered in all of them), including while typing, but never
+    // over the privacy PIN lock. Ctrl+Shift+M is intentionally NOT bound
+    // here: it is the default global show/hide-window shortcut.
+    if (
+      snapshot &&
+      (ev.ctrlKey || ev.metaKey) &&
+      !ev.shiftKey &&
+      !ev.altKey &&
+      ev.key.toLowerCase() === "m"
+    ) {
+      if (isPrivacyLocked()) return;
+      ev.preventDefault();
+      openAmarPanel("quick");
+      rerenderPreservingScroll();
+      return;
+    }
     if (
       snapshot &&
       !isMobilePlatform(snapshot.platform) &&

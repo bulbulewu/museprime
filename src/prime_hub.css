@@ -1401,3 +1401,109 @@ html[data-theme="dark"],
 }
 .ph-fav-btn.is-fav { color: #f59e0b; }
 .ph-biometric-btn { margin: 10px auto 4px; display: inline-flex; }
+
+/* Munajat AI Hub v0.9.16-fix1: work tiles, search, continue/recent, hidden */
+.ph-brand-adobe-stock { background: #eb1000; color: #ffffff; }
+.ph-brand-dreamstime { background: #0e7490; color: #ffffff; }
+.ph-brand-github { background: #24292f; color: #ffffff; }
+.ph-brand-stock-studio { background: #047857; color: #ffffff; }
+.ph-platform-chip.is-work-tile { border-style: dashed; }
+
+.ph-home-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 12px;
+}
+.ph-home-search {
+  flex: 1 1 220px;
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 1px solid var(--ph-border-strong);
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  padding: 9px 14px;
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.ph-home-search:focus { border-color: var(--ph-accent); }
+.ph-workspace-chip,
+.ph-hidden-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ph-border);
+  background: var(--ph-emerald-soft);
+  color: var(--ph-emerald);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ph-hidden-toggle {
+  background: var(--ph-surface);
+  color: var(--ph-text-muted);
+}
+.ph-hidden-toggle.is-on { color: var(--ph-accent); border-color: var(--ph-accent); }
+
+.ph-account-card.is-dimmed { opacity: 0.55; }
+.ph-hidden-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ph-surface-2);
+  color: var(--ph-text-muted);
+  border: 1px solid var(--ph-border);
+  white-space: nowrap;
+}
+.ph-account-note {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ph-text-muted);
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ph-meta-tag { color: var(--ph-emerald); font-weight: 650; }
+
+.ph-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.ph-recent-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ph-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ph-recent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px 6px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ph-border);
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+}
+.ph-recent-chip .ph-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
