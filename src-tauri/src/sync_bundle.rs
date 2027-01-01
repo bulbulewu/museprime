@@ -105,6 +105,69 @@ pub struct SyncAppConfigBundle {
   pub relay_proxy: Option<RelayProxyConfig>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub preferences: Option<SyncAppPreferences>,
+  /// Munajat AI Hub tools state (prompts/reminders/jobs/etc.), synced PC<->phone.
+  /// Secrets (Gemini API key, license) are stripped before export / on import.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub amar_tools_state: Option<serde_json::Value>,
+}
+
+/// File (inside app_data_dir) holding the frontend tools state JSON.
+pub const AMAR_TOOLS_STATE_FILE: &str = "amar_tools_state.json";
+/// File (inside app_data_dir / Android filesDir) holding text shared into the app.
+pub const AMAR_SHARED_INBOX_FILE: &str = "shared_inbox.txt";
+
+/// Recursively remove secret keys from a tools-state value before it leaves
+/// this device (export) or is trusted from a bundle (import).
+pub fn strip_amar_tools_secrets(value: &mut serde_json::Value) {
+  match value {
+    serde_json::Value::Object(map) => {
+      map.retain(|k, _| {
+        !k.eq_ignore_ascii_case("geminiApiKey") && !k.eq_ignore_ascii_case("license")
+      });
+      for v in map.values_mut() {
+        strip_amar_tools_secrets(v);
+      }
+    }
+    serde_json::Value::Array(items) => {
+      for v in items.iter_mut() {
+        strip_amar_tools_secrets(v);
+      }
+    }
+    _ => {}
+  }
+}
+
+/// Read + parse the local tools state for inclusion in a sync bundle.
+/// Returns None when the file is missing or not valid JSON.
+pub fn load_amar_tools_state(app_data_dir: &std::path::Path) -> Option<serde_json::Value> {
+  let raw = std::fs::read_to_string(app_data_dir.join(AMAR_TOOLS_STATE_FILE)).ok()?;
+  let mut value: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+  strip_amar_tools_secrets(&mut value);
+  Some(value)
+}
+
+/// Atomically write raw tools-state JSON to app_data_dir (tmp file + rename).
+pub fn write_amar_tools_state_raw(
+  app_data_dir: &std::path::Path,
+  contents: &str,
+) -> Result<(), String> {
+  std::fs::create_dir_all(app_data_dir)
+    .map_err(|e| format!("Failed to create app data dir: {e}"))?;
+  let target = app_data_dir.join(AMAR_TOOLS_STATE_FILE);
+  let tmp = app_data_dir.join(format!("{AMAR_TOOLS_STATE_FILE}.tmp"));
+  std::fs::write(&tmp, contents).map_err(|e| format!("Failed to write tools state: {e}"))?;
+  std::fs::rename(&tmp, &target).map_err(|e| format!("Failed to save tools state: {e}"))
+}
+
+/// Persist a tools-state value received from a sync bundle (secrets stripped).
+pub fn save_amar_tools_state(
+  app_data_dir: &std::path::Path,
+  value: &serde_json::Value,
+) -> Result<(), String> {
+  let mut clean = value.clone();
+  strip_amar_tools_secrets(&mut clean);
+  let raw = serde_json::to_string(&clean).map_err(|e| format!("Invalid tools state: {e}"))?;
+  write_amar_tools_state_raw(app_data_dir, &raw)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

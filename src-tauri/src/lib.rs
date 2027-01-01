@@ -3408,6 +3408,285 @@ async fn amar_license_check(
   resp.text().await.map_err(|e| e.to_string())
 }
 
+fn amar_require_manager(webview: &tauri::Webview) -> Result<(), String> {
+  if webview.label() != "manager" {
+    return Err("Only the manager page can use this tool".to_string());
+  }
+  Ok(())
+}
+
+fn amar_data_file(app: &AppHandle, file_name: &str) -> Result<std::path::PathBuf, String> {
+  let dir = app
+    .path()
+    .app_data_dir()
+    .map_err(|e| format!("App data dir unavailable: {e}"))?;
+  Ok(dir.join(file_name))
+}
+
+/// Fetch a web page / text document (also used for YouTube watch pages).
+/// Response body is capped at ~2 MB and decoded lossily as UTF-8.
+#[tauri::command]
+async fn amar_fetch_url(webview: tauri::Webview, url: String) -> Result<String, String> {
+  amar_require_manager(&webview)?;
+  let parsed = url::Url::parse(url.trim()).map_err(|_| "Invalid URL".to_string())?;
+  if parsed.scheme() != "https" && parsed.scheme() != "http" {
+    return Err("Only http/https URLs can be fetched".to_string());
+  }
+  if parsed.host_str().map(str::trim).filter(|h| !h.is_empty()).is_none() {
+    return Err("URL has no host".to_string());
+  }
+  let client = crate::platform::new_reqwest_client_builder()
+    .user_agent(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+       (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    )
+    .timeout(std::time::Duration::from_secs(30))
+    .build()
+    .map_err(|e| e.to_string())?;
+  let mut resp = client
+    .get(parsed)
+    .header("Accept", "text/html,application/xhtml+xml,text/plain,application/json,*/*;q=0.8")
+    .header("Accept-Language", "en-US,en;q=0.9,bn;q=0.8")
+    .send()
+    .await
+    .map_err(|e| format!("Fetch failed: {e}"))?;
+  let status = resp.status();
+  if !status.is_success() {
+    return Err(format!("Fetch failed: HTTP {}", status.as_u16()));
+  }
+  const MAX_BYTES: usize = 2 * 1024 * 1024;
+  let mut buf: Vec<u8> = Vec::new();
+  while buf.len() < MAX_BYTES {
+    match resp.chunk().await {
+      Ok(Some(chunk)) => {
+        let take = chunk.len().min(MAX_BYTES - buf.len());
+        buf.extend_from_slice(&chunk[..take]);
+      }
+      Ok(None) => break,
+      Err(e) => {
+        if buf.is_empty() {
+          return Err(format!("Fetch failed while reading body: {e}"));
+        }
+        break;
+      }
+    }
+  }
+  Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Call the Gemini generateContent API with the user's own API key (BYOK).
+/// The key travels only in the x-goog-api-key header and is never logged.
+#[tauri::command]
+async fn amar_gemini_chat(
+  webview: tauri::Webview,
+  api_key: String,
+  model: String,
+  prompt: String,
+) -> Result<String, String> {
+  amar_require_manager(&webview)?;
+  let key = api_key.trim();
+  if key.is_empty() {
+    return Err("Gemini API key is empty".to_string());
+  }
+  if prompt.trim().is_empty() {
+    return Err("Prompt is empty".to_string());
+  }
+  if prompt.len() > 500_000 {
+    return Err("Prompt is too large".to_string());
+  }
+  let model_clean = model.trim().trim_start_matches("models/").trim();
+  if model_clean.is_empty()
+    || model_clean.len() > 128
+    || !model_clean
+      .chars()
+      .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+  {
+    return Err("Invalid Gemini model name".to_string());
+  }
+  let url = format!(
+    "https://generativelanguage.googleapis.com/v1beta/models/{model_clean}:generateContent"
+  );
+  let payload = serde_json::json!({
+    "contents": [{ "parts": [{ "text": prompt }] }]
+  });
+  let client = crate::platform::new_reqwest_client_builder()
+    .user_agent("MunajatAIHub")
+    .timeout(std::time::Duration::from_secs(90))
+    .build()
+    .map_err(|e| e.to_string())?;
+  let resp = client
+    .post(&url)
+    .header("x-goog-api-key", key)
+    .json(&payload)
+    .send()
+    .await
+    .map_err(|e| format!("Gemini request failed: {e}"))?;
+  let status = resp.status();
+  let body = resp
+    .text()
+    .await
+    .map_err(|e| format!("Gemini response read failed: {e}"))?;
+  if !status.is_success() {
+    let snippet: String = body.chars().take(600).collect();
+    return Err(format!("Gemini HTTP {}: {snippet}", status.as_u16()));
+  }
+  let value: serde_json::Value =
+    serde_json::from_str(&body).map_err(|_| "Gemini returned invalid JSON".to_string())?;
+  let text = value
+    .pointer("/candidates/0/content/parts")
+    .and_then(|parts| parts.as_array())
+    .map(|parts| {
+      parts
+        .iter()
+        .filter_map(|part| part.get("text").and_then(|t| t.as_str()))
+        .collect::<Vec<_>>()
+        .join("")
+    })
+    .unwrap_or_default();
+  if text.trim().is_empty() {
+    let reason = value
+      .pointer("/promptFeedback/blockReason")
+      .and_then(|v| v.as_str())
+      .or_else(|| {
+        value
+          .pointer("/candidates/0/finishReason")
+          .and_then(|v| v.as_str())
+      })
+      .unwrap_or("empty response");
+    return Err(format!("Gemini returned no text ({reason})"));
+  }
+  Ok(text)
+}
+
+/// Persist the frontend tools state (prompts/reminders/jobs/...) so it can
+/// ride along in the encrypted sync bundle. Stored verbatim locally;
+/// secrets are stripped only when the bundle is exported/imported.
+#[tauri::command]
+async fn amar_sync_state_set(
+  app: AppHandle,
+  webview: tauri::Webview,
+  state_json: String,
+) -> Result<(), String> {
+  amar_require_manager(&webview)?;
+  if state_json.len() > 4 * 1024 * 1024 {
+    return Err("Tools state is too large".to_string());
+  }
+  let _: serde_json::Value =
+    serde_json::from_str(state_json.trim()).map_err(|_| "Tools state is not valid JSON".to_string())?;
+  let dir = app
+    .path()
+    .app_data_dir()
+    .map_err(|e| format!("App data dir unavailable: {e}"))?;
+  crate::sync_bundle::write_amar_tools_state_raw(&dir, &state_json)
+}
+
+#[tauri::command]
+async fn amar_sync_state_get(app: AppHandle, webview: tauri::Webview) -> Result<String, String> {
+  amar_require_manager(&webview)?;
+  let path = amar_data_file(&app, crate::sync_bundle::AMAR_TOOLS_STATE_FILE)?;
+  match std::fs::read_to_string(&path) {
+    Ok(contents) => Ok(contents),
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+    Err(e) => Err(format!("Failed to read tools state: {e}")),
+  }
+}
+
+/// Read (and clear) text shared into the app via the Android share sheet.
+#[tauri::command]
+async fn amar_shared_inbox(app: AppHandle, webview: tauri::Webview) -> Result<String, String> {
+  amar_require_manager(&webview)?;
+  let path = amar_data_file(&app, crate::sync_bundle::AMAR_SHARED_INBOX_FILE)?;
+  match std::fs::read_to_string(&path) {
+    Ok(contents) => {
+      let _ = std::fs::remove_file(&path);
+      Ok(contents)
+    }
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+    Err(e) => Err(format!("Failed to read shared inbox: {e}")),
+  }
+}
+
+#[cfg(target_os = "windows")]
+fn amar_capture_screenshot_windows() -> Result<String, String> {
+  use base64::Engine as _;
+  use std::os::windows::process::CommandExt as _;
+  let stamp = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|d| d.as_millis())
+    .unwrap_or(0);
+  let png_path = std::env::temp_dir().join(format!(
+    "amar-screenshot-{}-{stamp}.png",
+    std::process::id()
+  ));
+  let script = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+try {
+  Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class AmarDpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
+  [AmarDpi]::SetProcessDPIAware() | Out-Null
+} catch {}
+$bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+$gfx = [System.Drawing.Graphics]::FromImage($bmp)
+try {
+  $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+  $bmp.Save($env:AMAR_SHOT_PATH, [System.Drawing.Imaging.ImageFormat]::Png)
+} finally {
+  $gfx.Dispose()
+  $bmp.Dispose()
+}
+"#;
+  const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+  let output = std::process::Command::new("powershell")
+    .args([
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      script,
+    ])
+    .env("AMAR_SHOT_PATH", &png_path)
+    .creation_flags(CREATE_NO_WINDOW)
+    .output()
+    .map_err(|e| format!("Failed to run PowerShell for screenshot: {e}"))?;
+  if !output.status.success() {
+    let _ = std::fs::remove_file(&png_path);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let snippet: String = stderr.trim().chars().take(400).collect();
+    return Err(format!("Screenshot capture failed: {snippet}"));
+  }
+  let bytes = std::fs::read(&png_path)
+    .map_err(|e| format!("Failed to read screenshot file: {e}"))?;
+  let _ = std::fs::remove_file(&png_path);
+  if bytes.is_empty() {
+    return Err("Screenshot capture produced an empty file".to_string());
+  }
+  if bytes.len() > 24 * 1024 * 1024 {
+    return Err("Screenshot is too large".to_string());
+  }
+  Ok(format!(
+    "data:image/png;base64,{}",
+    base64::engine::general_purpose::STANDARD.encode(&bytes)
+  ))
+}
+
+/// Full-screen screenshot as a base64 PNG data URL (Windows only).
+#[tauri::command]
+async fn amar_screenshot(webview: tauri::Webview) -> Result<String, String> {
+  amar_require_manager(&webview)?;
+  #[cfg(target_os = "windows")]
+  let result = tokio::task::spawn_blocking(amar_capture_screenshot_windows)
+    .await
+    .map_err(|e| format!("Screenshot task failed: {e}"))
+    .and_then(|inner| inner);
+  #[cfg(not(target_os = "windows"))]
+  let result: Result<String, String> =
+    Err("Screenshot capture is Windows-only; paste an image instead".to_string());
+  result
+}
+
 #[tauri::command]
 async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
   updater::check_for_updates(&app).await
@@ -4115,6 +4394,15 @@ pub fn run() {
       build_diagnostic_preview,
       export_diagnostic_bundle,
       submit_diagnostic_report,
+      amar_notify,
+      amar_youtube_feed,
+      amar_license_check,
+      amar_fetch_url,
+      amar_gemini_chat,
+      amar_sync_state_set,
+      amar_sync_state_get,
+      amar_shared_inbox,
+      amar_screenshot,
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")
