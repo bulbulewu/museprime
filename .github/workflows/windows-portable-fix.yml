@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 70
     env:
-      VER: "0.9.16"
+      VER: "0.9.17"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,10 +53,10 @@ jobs:
           mkdir -p out portable_stage
           cp src-tauri/target/x86_64-pc-windows-msvc/release/museprime.exe portable_stage/MunajatAIHub.exe
           cp src-tauri/binaries/sing-box-x86_64-pc-windows-msvc.exe portable_stage/sing-box.exe
-          powershell -NoProfile -Command "Compress-Archive -Path 'portable_stage/*' -DestinationPath 'out/MunajatAIHub_0.9.16-fix1_x64-portable.zip' -Force"
+          powershell -NoProfile -Command "Compress-Archive -Path 'portable_stage/*' -DestinationPath 'out/MunajatAIHub_0.9.17-fix1_x64-portable.zip' -Force"
           ls -lh out
       - uses: actions/upload-artifact@v4
         with:
-          name: MunajatAIHub_0.9.16-fix1_x64-portable
-          path: out/MunajatAIHub_0.9.16-fix1_x64-portable.zip
+          name: MunajatAIHub_0.9.17-fix1_x64-portable
+          path: out/MunajatAIHub_0.9.17-fix1_x64-portable.zip
           if-no-files-found: error
