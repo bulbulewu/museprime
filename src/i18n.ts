@@ -1,7 +1,7 @@
 import { english } from "./locales/en";
 import { bangla } from "./locales/bn";
 
-export type AppLanguage = "zh-CN" | "en" | "bn";
+export type AppLanguage = "en" | "bn";
 
 const LANGUAGE_STORAGE_KEY = "maam_language";
 const translations: Readonly<Record<string, string>> = english;
@@ -10,28 +10,29 @@ const banglaTranslations: Readonly<Record<string, string>> = bangla;
 function loadLanguage(): AppLanguage {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (saved === "zh-CN" || saved === "en" || saved === "bn") return saved;
+    if (saved === "en" || saved === "bn") return saved;
+    // A saved Chinese UI language from older builds migrates to English:
+    // this fork only ships Bangla + English UI text.
   } catch {
   }
-  if (/^zh(?:-|$)/i.test(navigator.language)) return "zh-CN";
   if (/^bn(?:-|$)/i.test(navigator.language)) return "bn";
   return "en";
 }
 
 let language = loadLanguage();
 document.documentElement.lang = language;
-document.title = language === "zh-CN" ? "Munajat AI Hub" : "Munajat AI Hub · AI Account Manager";
+document.title = "Munajat AI Hub · AI Account Manager";
 
 export function getLanguage(): AppLanguage {
   return language;
 }
 
 export function setLanguage(next: AppLanguage): void {
-  language = next;
-  document.documentElement.lang = next;
-  document.title = next === "zh-CN" ? "Munajat AI Hub" : "Munajat AI Hub · AI Account Manager";
+  language = next === "bn" ? "bn" : "en";
+  document.documentElement.lang = language;
+  document.title = "Munajat AI Hub · AI Account Manager";
   try {
-    localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
   } catch {
   }
 }
@@ -55,23 +56,40 @@ function interpolate(message: string, values: MessageValue[]): string {
 }
 
 function localizedMessage(source: string): string | null {
-  // Bangla falls back to English, then to the Chinese source string.
-  if (language === "bn") {
-    if (Object.hasOwn(banglaTranslations, source)) return banglaTranslations[source];
-    if (Object.hasOwn(translations, source)) return translations[source];
-    return null;
+  // Bangla falls back to English. The Chinese source string is only a
+  // lookup key in this fork; it must never reach the screen.
+  if (language === "bn" && Object.hasOwn(banglaTranslations, source)) {
+    return banglaTranslations[source];
   }
-  if (language === "en" && Object.hasOwn(translations, source)) return translations[source];
+  if (Object.hasOwn(translations, source)) return translations[source];
+  if (Object.hasOwn(BACKEND_EXACT_EN, source)) return BACKEND_EXACT_EN[source];
   return null;
 }
 
+const CJK_STRIP_RE = /[㐀-鿿豈-﫿]+/g;
+
+// Last-resort guard: any string that still contains Chinese after every
+// translation lookup is shown with the Chinese removed rather than shown
+// in Chinese. Numbers, placeholders and Latin text are preserved.
+export function stripCjk(source: string): string {
+  if (!/[㐀-鿿]/.test(source)) return source;
+  return source
+    .replace(CJK_STRIP_RE, " ")
+    .replace(/[「」『』【】]/g, "")
+    .replace(/\s*([:：;；,，.。])\s*/g, "$1 ")
+    .replace(/\s+/g, " ")
+    .replace(/^[:：;；,，.。\s]+/, "")
+    .trim();
+}
+
 export function t(source: string, ...values: MessageValue[]): string {
-  return interpolate(localizedMessage(source) ?? source, values);
+  const message = localizedMessage(source) ?? stripCjk(tBackend(source));
+  return interpolate(message, values);
 }
 
 export function tHtml(source: string, ...values: MessageValue[]): string {
-  const message = localizedMessage(source);
-  return interpolate(message === null ? source : escapeHtml(message), values);
+  const message = localizedMessage(source) ?? stripCjk(tBackend(source));
+  return interpolate(escapeHtml(message), values);
 }
 
 const CJK_RE = /[\u4e00-\u9fff]/;
@@ -454,6 +472,11 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
     (_, a, u, c, pools, proxyErr, failCnt, failErr) =>
       `Synced: +${a} added, ${u} updated, ${c} sessions written${pools ? `, ${pools} proxy pools merged` : ""}${proxyErr ? `, proxy pool start failed (${tBackend(proxyErr)})` : ""}${failCnt ? `, ${failCnt} failed (${tBackend(failErr || "")})` : ""}`,
   ],
+  [
+    /^同步(?:成功|完成)：新增\s*(\d+)\s*个账号，更新\s*(\d+)\s*个账号，写入\s*(\d+)\s*个(?:账号)?登录态(.*)$/,
+    (_, a, u, c, rest) =>
+      `Sync successful: ${a} accounts added, ${u} accounts updated, ${c} sessions written${rest && rest.replace(/^[，,]/, "").trim() ? ` (${tBackend(rest.replace(/^[，,]/, "").trim())})` : ""}`,
+  ],
   [/^自动(上传|加密|解密|同步打包)失败：(.*)$/, (_, kind, reason) => {
     const map: Record<string, string> = { "上传": "upload", "加密": "encryption", "解密": "decryption", "同步打包": "packaging" };
     return `Auto-${map[kind] ?? "sync"} failed: ${tBackend(reason)}`;
@@ -530,7 +553,7 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
 ];
 
 export function tBackend(source: string): string {
-  if (language === "zh-CN" || !source || !CJK_RE.test(source)) {
+  if (!source || !CJK_RE.test(source)) {
     return source;
   }
   const trimmed = source.trim();
@@ -546,10 +569,10 @@ export function tBackend(source: string): string {
   for (const [re, formatter] of BACKEND_PATTERN_RULES) {
     const match = trimmed.match(re);
     if (match) {
-      return formatter(...match);
+      return stripCjk(formatter(...match));
     }
   }
-  return source;
+  return stripCjk(source);
 }
 
 export function tError(err: unknown): string {
